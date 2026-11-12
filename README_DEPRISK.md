@@ -38,18 +38,28 @@ Script 03–05 jalan otomatis saat volume PostgreSQL pertama kali dibuat. Jika v
 
 `core` (PostgreSQL, Hop Workbench, CloudBeaver) dan `orchestration` (Airflow). Profil lain (Kafka, Spark, MinIO, Superset, dll.) tidak wajib; Superset opsional untuk konsumen di G7.
 
-## 4. Uji dengan sampel (terminal Workbench)
+## 4. Uji dengan sampel
+
+Workbench dibuka di **https**://localhost:3001 (sertifikat self-signed, klik Advanced -> Proceed).
+Container Workbench tidak punya `psql`; SQL dijalankan di container postgres (PowerShell) atau lewat CloudBeaver (http://localhost:8978).
 
 ```bash
+# 1) terminal Workbench
 python /config/workspace/python/load_sample_to_raw.py /config/workspace/data/dep_sample
-psql -h postgres -U labuser -d labdata <<'SQL'
+```
+
+```powershell
+# 2) PowerShell di laptop, dari folder repo; lalu tempel query di prompt labdata=#
+docker compose exec postgres psql -U labuser -d labdata
+```
+
+```sql
 SELECT * FROM stg.refresh_all();
 SELECT mdm.refresh_package_identity(), mdm.refresh_vuln_identity();
 SELECT dq.run_checks('TEST-1');
 SELECT ops.reconcile('TEST-1');
 SELECT * FROM dq.v_wb_dq_results;
 SELECT * FROM ops.v_wb_reconciliation;
-SQL
 ```
 
 Hasil yang diharapkan (sudah diuji di PostgreSQL 16 pada 12 Nov 2026):

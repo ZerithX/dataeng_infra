@@ -569,6 +569,8 @@ END $$;
 CREATE OR REPLACE FUNCTION ops.reconcile(p_run text) RETURNS int LANGUAGE plpgsql AS $$
 DECLARE n_bad int;
 BEGIN
+  -- Re-running the same run_id replaces its results instead of stacking duplicates
+  DELETE FROM ops.reconciliation WHERE run_id = p_run;
   -- REC-ADV-01: advisory ids per pinned package version, deps.dev vs OSV (set comparison)
   INSERT INTO ops.reconciliation (run_id, check_id, scope_key, expected, actual, status, note)
   SELECT p_run, 'REC-ADV-01', m.package_key || '@' || m.version_used,
