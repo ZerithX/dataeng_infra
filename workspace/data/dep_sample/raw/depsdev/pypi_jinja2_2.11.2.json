@@ -1,0 +1,85 @@
+{
+ "versionKey": {
+  "system": "PYPI",
+  "name": "jinja2",
+  "version": "2.11.2"
+ },
+ "publishedAt": "2020-04-13T16:16:44Z",
+ "isDefault": false,
+ "isDeprecated": false,
+ "deprecatedReason": "",
+ "licenses": [
+  "BSD-3-Clause"
+ ],
+ "advisoryKeys": [
+  {
+   "id": "GHSA-cpwx-vrp4-4pq7"
+  },
+  {
+   "id": "GHSA-g3rq-g295-4j3m"
+  },
+  {
+   "id": "GHSA-h5c8-rqwp-cp95"
+  },
+  {
+   "id": "GHSA-h75v-3vvj-5mfj"
+  },
+  {
+   "id": "GHSA-q2x7-8rv6-6q7h"
+  },
+  {
+   "id": "PYSEC-2021-66"
+  },
+  {
+   "id": "PYSEC-2026-1471"
+  },
+  {
+   "id": "PYSEC-2026-1473"
+  },
+  {
+   "id": "PYSEC-2026-1474"
+  },
+  {
+   "id": "PYSEC-2026-1475"
+  }
+ ],
+ "links": [
+  {
+   "label": "DOCUMENTATION",
+   "url": "https://jinja.palletsprojects.com/"
+  },
+  {
+   "label": "ISSUE_TRACKER",
+   "url": "https://github.com/pallets/jinja/issues"
+  },
+  {
+   "label": "SOURCE_REPO",
+   "url": "https://github.com/pallets/jinja"
+  }
+ ],
+ "slsaProvenances": [],
+ "attestations": [],
+ "registries": [
+  "https://pypi.org/simple"
+ ],
+ "relatedProjects": [
+  {
+   "projectKey": {
+    "id": "github.com/pallets/jinja"
+   },
+   "relationProvenance": "UNVERIFIED_METADATA",
+   "relationType": "ISSUE_TRACKER"
+  },
+  {
+   "projectKey": {
+    "id": "github.com/pallets/jinja"
+   },
+   "relationProvenance": "UNVERIFIED_METADATA",
+   "relationType": "SOURCE_REPO"
+  }
+ ],
+ "projectStatus": {
+  "status": "active",
+  "reason": ""
+ }
+}

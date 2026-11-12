@@ -1,0 +1,16 @@
+# Keep Linux line endings for files that run inside containers.
+# Without this, Git on Windows (core.autocrlf=true) converts them to CRLF and
+# bash in the Airflow/Workbench images fails with '\r: command not found'.
+*.sh                     text eol=lf
+docker/workbench/hop-*   text eol=lf
+*.sql                    text eol=lf
+*.py                     text eol=lf
+*.yaml                   text eol=lf
+*.yml                    text eol=lf
+*.json                   text eol=lf
+*.hpl                    text eol=lf
+*.hwf                    text eol=lf
+*.ps1                    text eol=crlf
+*.xlsx binary
+*.docx binary
+*.png  binary

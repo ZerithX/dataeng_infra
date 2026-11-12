@@ -1,0 +1,61 @@
+{
+ "versionKey": {
+  "system": "NPM",
+  "name": "node-fetch",
+  "version": "2.6.0"
+ },
+ "publishedAt": "2019-05-16T06:39:41Z",
+ "isDefault": false,
+ "isDeprecated": false,
+ "deprecatedReason": "",
+ "licenses": [
+  "MIT"
+ ],
+ "advisoryKeys": [
+  {
+   "id": "GHSA-r683-j2x4-v87g"
+  },
+  {
+   "id": "GHSA-w7rc-rwvf-8q5r"
+  }
+ ],
+ "links": [
+  {
+   "label": "HOMEPAGE",
+   "url": "https://github.com/bitinn/node-fetch"
+  },
+  {
+   "label": "ISSUE_TRACKER",
+   "url": "https://github.com/bitinn/node-fetch/issues"
+  },
+  {
+   "label": "ORIGIN",
+   "url": "https://registry.npmjs.org/node-fetch/2.6.0"
+  },
+  {
+   "label": "SOURCE_REPO",
+   "url": "git+https://github.com/bitinn/node-fetch.git"
+  }
+ ],
+ "slsaProvenances": [],
+ "attestations": [],
+ "registries": [
+  "https://registry.npmjs.org/"
+ ],
+ "relatedProjects": [
+  {
+   "projectKey": {
+    "id": "github.com/bitinn/node-fetch"
+   },
+   "relationProvenance": "UNVERIFIED_METADATA",
+   "relationType": "ISSUE_TRACKER"
+  },
+  {
+   "projectKey": {
+    "id": "github.com/bitinn/node-fetch"
+   },
+   "relationProvenance": "UNVERIFIED_METADATA",
+   "relationType": "SOURCE_REPO"
+  }
+ ]
+}

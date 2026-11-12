@@ -1,0 +1,62 @@
+"""Dependency Risk Mart - Airflow 3 DAG that schedules Apache Hop workflows.
+
+Airflow only schedules, retries and records history. All data work happens in
+Hop workflows (.hwf) under workspace/hop-project/workflows, which call the SQL
+functions in sql/postgres-init/04-dep-staging.sql.
+
+Workflows the group still has to build in Hop GUI (G3-G6):
+  wf_dep_manifest.hwf   read manifests (requirements.txt, package.json, composer.json) -> raw
+  wf_dep_ingest.hwf     generic REST ingestion driven by ops.endpoint_registry (param SOURCE_SYSTEM)
+  wf_dep_staging.hwf    SELECT * FROM stg.refresh_all()
+  wf_dep_crosswalk.hwf  SELECT mdm.refresh_package_identity(), mdm.refresh_vuln_identity()
+  wf_dep_quality.hwf    SELECT dq.run_checks('${RUN_ID}') -> failure path if CRITICAL > 0
+  wf_dep_mart.hwf       dims (SCD2 dim_package) then facts, then semantic views
+  wf_dep_reconcile.hwf  SELECT ops.reconcile('${RUN_ID}') + freshness check -> evidence
+
+Retries live HERE only (2x, 5 min apart); Hop workflows must not retry themselves.
+hop-run -p splits on commas, so list parameters use semicolons.
+Prepared with AI assistance (Claude); reviewed and owned by the group.
+"""
+from datetime import datetime, timedelta
+from airflow.sdk import DAG
+from airflow.providers.standard.operators.bash import BashOperator
+
+HOP = (
+    "cd /opt/hop && ./hop-run.sh -j capstone-local -e docker-local -r local "
+    "-f /opt/lab/workspace/hop-project/workflows/{wf} "
+    "-p RUN_ID={{{{ run_id }}}}{extra}"
+)
+
+
+def hop(task_id, wf, extra="", timeout_min=60):
+    return BashOperator(
+        task_id=task_id,
+        bash_command=HOP.format(wf=wf, extra=extra),
+        execution_timeout=timedelta(minutes=timeout_min),
+    )
+
+
+with DAG(
+    dag_id="dep_risk",
+    description="Manifests + PyPI/npm/Packagist + OSV + deps.dev + GitHub -> raw -> stg -> mdm -> dq -> mart -> semantic",
+    start_date=datetime(2026, 11, 1),
+    schedule="0 20 * * *",       # 20:00 UTC = 03:00 WIB, daily (advisories change daily)
+    catchup=False,
+    max_active_runs=1,
+    default_args={"retries": 2, "retry_delay": timedelta(minutes=5)},
+    tags=["capstone", "dependency-risk", "apache-hop"],
+) as dag:
+    manifests = hop("load_manifests", "wf_dep_manifest.hwf")
+    registry = hop("ingest_registry", "wf_dep_ingest.hwf", ",SOURCE_SYSTEM=PYPI;NPM;PACKAGIST")
+    osv = hop("ingest_osv", "wf_dep_ingest.hwf", ",SOURCE_SYSTEM=OSV")
+    depsdev = hop("ingest_depsdev", "wf_dep_ingest.hwf", ",SOURCE_SYSTEM=DEPSDEV")
+    github = hop("ingest_github", "wf_dep_ingest.hwf", ",SOURCE_SYSTEM=GITHUB")  # 1 s throttle, token from .env
+    staging = hop("raw_to_staging", "wf_dep_staging.hwf")
+    crosswalk = hop("identity_crosswalk", "wf_dep_crosswalk.hwf")
+    quality = hop("quality_gate", "wf_dep_quality.hwf")
+    mart = hop("build_mart", "wf_dep_mart.hwf")
+    reconcile = hop("reconcile_and_freshness", "wf_dep_reconcile.hwf")
+
+    manifests >> [registry, osv]
+    registry >> [depsdev, github]       # repository URLs come from the registries
+    [osv, depsdev, github] >> staging >> crosswalk >> quality >> mart >> reconcile

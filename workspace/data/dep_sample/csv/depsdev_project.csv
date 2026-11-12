@@ -1,0 +1,17 @@
+project,stars,open_issues,scorecard
+github.com/psf/requests,54630,247,8.2
+github.com/pallets/flask,74976,4,7.1
+github.com/pallets/jinja,11811,105,5.9
+github.com/urllib3/urllib3,4079,269,8.6
+github.com/yaml/pyyaml,2970,395,4.8
+github.com/maxcountryman/flask-login,3674,19,3.2
+github.com/python-pillow/pillow,13968,136,7.6
+github.com/django/django,91542,536,6.7
+github.com/axios/axios,109316,120,7.7
+github.com/lodash/lodash,61263,124,7.5
+github.com/expressjs/express,69579,261,8.5
+github.com/auth0/node-jsonwebtoken,18182,216,5.4
+github.com/moment/moment,47876,73,6.1
+github.com/substack/minimist,5307,71,
+github.com/bitinn/node-fetch,8846,249,4.9
+github.com/websockets/ws,22822,9,5.5

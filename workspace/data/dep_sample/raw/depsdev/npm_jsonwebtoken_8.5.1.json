@@ -1,0 +1,64 @@
+{
+ "versionKey": {
+  "system": "NPM",
+  "name": "jsonwebtoken",
+  "version": "8.5.1"
+ },
+ "publishedAt": "2019-03-18T12:07:37Z",
+ "isDefault": false,
+ "isDeprecated": false,
+ "deprecatedReason": "",
+ "licenses": [
+  "MIT"
+ ],
+ "advisoryKeys": [
+  {
+   "id": "GHSA-8cf7-32gw-wr33"
+  },
+  {
+   "id": "GHSA-hjrf-2m68-5959"
+  },
+  {
+   "id": "GHSA-qwph-4952-7xr6"
+  }
+ ],
+ "links": [
+  {
+   "label": "HOMEPAGE",
+   "url": "https://github.com/auth0/node-jsonwebtoken#readme"
+  },
+  {
+   "label": "ISSUE_TRACKER",
+   "url": "https://github.com/auth0/node-jsonwebtoken/issues"
+  },
+  {
+   "label": "ORIGIN",
+   "url": "https://registry.npmjs.org/jsonwebtoken/8.5.1"
+  },
+  {
+   "label": "SOURCE_REPO",
+   "url": "git+https://github.com/auth0/node-jsonwebtoken.git"
+  }
+ ],
+ "slsaProvenances": [],
+ "attestations": [],
+ "registries": [
+  "https://registry.npmjs.org/"
+ ],
+ "relatedProjects": [
+  {
+   "projectKey": {
+    "id": "github.com/auth0/node-jsonwebtoken"
+   },
+   "relationProvenance": "UNVERIFIED_METADATA",
+   "relationType": "ISSUE_TRACKER"
+  },
+  {
+   "projectKey": {
+    "id": "github.com/auth0/node-jsonwebtoken"
+   },
+   "relationProvenance": "UNVERIFIED_METADATA",
+   "relationType": "SOURCE_REPO"
+  }
+ ]
+}

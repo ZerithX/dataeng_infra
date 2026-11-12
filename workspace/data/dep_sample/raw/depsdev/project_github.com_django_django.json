@@ -1,0 +1,299 @@
+{
+ "projectKey": {
+  "id": "github.com/django/django"
+ },
+ "openIssuesCount": 536,
+ "starsCount": 91542,
+ "forksCount": 35952,
+ "license": "BSD-3-Clause",
+ "description": "The Web framework for perfectionists with deadlines.",
+ "homepage": "https://www.djangoproject.com/",
+ "scorecard": {
+  "date": "2026-08-24T00:00:00Z",
+  "repository": {
+   "name": "github.com/django/django",
+   "commit": "0b40210e4808937a7c0922e8b7502bff4752faa3"
+  },
+  "scorecard": {
+   "version": "v5.5.1-0.20260815060127-d1fab88f5463",
+   "commit": "d1fab88f54636ff366076edfc5c239f97b3c8e66"
+  },
+  "checks": [
+   {
+    "name": "Code-Review",
+    "documentation": {
+     "shortDescription": "Determines if the project requires human code review before pull requests (aka merge requests) are merged.",
+     "url": "https://github.com/ossf/scorecard/blob/d1fab88f54636ff366076edfc5c239f97b3c8e66/docs/checks.md#code-review"
+    },
+    "score": 9,
+    "reason": "Found 28/29 approved changesets -- score normalized to 9",
+    "details": []
+   },
+   {
+    "name": "Maintained",
+    "documentation": {
+     "shortDescription": "Determines if the project is \"actively maintained\".",
+     "url": "https://github.com/ossf/scorecard/blob/d1fab88f54636ff366076edfc5c239f97b3c8e66/docs/checks.md#maintained"
+    },
+    "score": 10,
+    "reason": "30 commit(s) and 0 issue activity found in the last 90 days -- score normalized to 10",
+    "details": []
+   },
+   {
+    "name": "Security-Policy",
+    "documentation": {
+     "shortDescription": "Determines if the project has published a security policy.",
+     "url": "https://github.com/ossf/scorecard/blob/d1fab88f54636ff366076edfc5c239f97b3c8e66/docs/checks.md#security-policy"
+    },
+    "score": 9,
+    "reason": "security policy file detected",
+    "details": [
+     "Info: security policy file detected: .github/SECURITY.md:1",
+     "Info: Found linked content: .github/SECURITY.md:1",
+     "Warn: One or no descriptive hints of disclosure, vulnerability, and/or timelines in security policy",
+     "Info: Found text in security policy: .github/SECURITY.md:1"
+    ]
+   },
+   {
+    "name": "CII-Best-Practices",
+    "documentation": {
+     "shortDescription": "Determines if the project has an OpenSSF (formerly CII) Best Practices Badge.",
+     "url": "https://github.com/ossf/scorecard/blob/d1fab88f54636ff366076edfc5c239f97b3c8e66/docs/checks.md#cii-best-practices"
+    },
+    "score": 0,
+    "reason": "no effort to earn an OpenSSF best practices badge detected",
+    "details": []
+   },
+   {
+    "name": "Dangerous-Workflow",
+    "documentation": {
+     "shortDescription": "Determines if the project's GitHub Action workflows avoid dangerous patterns.",
+     "url": "https://github.com/ossf/scorecard/blob/d1fab88f54636ff366076edfc5c239f97b3c8e66/docs/checks.md#dangerous-workflow"
+    },
+    "score": 10,
+    "reason": "no dangerous workflow patterns detected",
+    "details": []
+   },
+   {
+    "name": "Packaging",
+    "documentation": {
+     "shortDescription": "Determines if the project is published as a package that others can easily download, install, easily update, and uninstall.",
+     "url": "https://github.com/ossf/scorecard/blob/d1fab88f54636ff366076edfc5c239f97b3c8e66/docs/checks.md#packaging"
+    },
+    "score": -1,
+    "reason": "packaging workflow not detected",
+    "details": [
+     "Warn: no GitHub/GitLab publishing workflow detected."
+    ]
+   },
+   {
+    "name": "Token-Permissions",
+    "documentation": {
+     "shortDescription": "Determines if the project's workflows follow the principle of least privilege.",
+     "url": "https://github.com/ossf/scorecard/blob/d1fab88f54636ff366076edfc5c239f97b3c8e66/docs/checks.md#token-permissions"
+    },
+    "score": 0,
+    "reason": "detected GitHub workflow tokens with excessive permissions",
+    "details": [
+     "Info: topLevel 'contents' permission set to 'read': .github/workflows/benchmark.yml:8",
+     "Info: topLevel 'contents' permission set to 'read': .github/workflows/check-migrations.yml:19",
+     "Info: topLevel 'contents' permission set to 'read': .github/workflows/check_commit_messages.yml:12",
+     "Info: topLevel 'contents' permission set to 'read': .github/workflows/check_pr_quality.yml:14",
+     "Info: topLevel 'actions' permission set to 'read': .github/workflows/coverage_comment.yml:13",
+     "Info: topLevel 'contents' permission set to 'read': .github/workflows/coverage_tests.yml:14",
+     "Info: topLevel 'contents' permission set to 'read': .github/workflows/docs.yml:20",
+     "Info: topLevel 'contents' permission set to 'read': .github/workflows/linters.yml:18",
+     "Info: topLevel 'contents' permission set to 'read': .github/workflows/playwright.yml:14",
+     "Info: topLevel 'contents' permission set to 'read': .github/workflows/postgis.yml:14",
+     "Info: topLevel 'contents' permission set to 'read': .github/workflows/python_matrix.yml:15",
+     "Info: topLevel 'contents' permission set to 'read': .github/workflows/schedule_tests.yml:11",
+     "Warn: topLevel 'actions' permission set to 'write': .github/workflows/schedules.yml:9",
+     "Info: topLevel 'contents' permission set to 'read': .github/workflows/schedules.yml:10",
+     "Info: topLevel 'contents' permission set to 'read': .github/workflows/screenshots.yml:14",
+     "Info: topLevel 'contents' permission set to 'read': .github/workflows/tests.yml:18",
+     "Info: no jobLevel write permissions found"
+    ]
+   },
+   {
+    "name": "License",
+    "documentation": {
+     "shortDescription": "Determines if the project has defined a license.",
+     "url": "https://github.com/ossf/scorecard/blob/d1fab88f54636ff366076edfc5c239f97b3c8e66/docs/checks.md#license"
+    },
+    "score": 10,
+    "reason": "license file detected",
+    "details": [
+     "Info: project has a license file: LICENSE:0",
+     "Info: FSF or OSI recognized license: BSD 3-Clause \"New\" or \"Revised\" License: LICENSE:0"
+    ]
+   },
+   {
+    "name": "Signed-Releases",
+    "documentation": {
+     "shortDescription": "Determines if the project cryptographically signs release artifacts.",
+     "url": "https://github.com/ossf/scorecard/blob/d1fab88f54636ff366076edfc5c239f97b3c8e66/docs/checks.md#signed-releases"
+    },
+    "score": -1,
+    "reason": "no releases found",
+    "details": []
+   },
+   {
+    "name": "Branch-Protection",
+    "documentation": {
+     "shortDescription": "Determines if the default and release branches are protected with GitHub's branch protection settings.",
+     "url": "https://github.com/ossf/scorecard/blob/d1fab88f54636ff366076edfc5c239f97b3c8e66/docs/checks.md#branch-protection"
+    },
+    "score": -1,
+    "reason": "internal error: error during branchesHandler.setup: internal error: some github tokens can't read classic branch protection rules: https://github.com/ossf/scorecard-action/blob/main/docs/authentication/fine-grained-auth-token.md",
+    "details": []
+   },
+   {
+    "name": "Binary-Artifacts",
+    "documentation": {
+     "shortDescription": "Determines if the project has generated executable (binary) artifacts in the source repository.",
+     "url": "https://github.com/ossf/scorecard/blob/d1fab88f54636ff366076edfc5c239f97b3c8e66/docs/checks.md#binary-artifacts"
+    },
+    "score": 10,
+    "reason": "no binaries found in the repo",
+    "details": []
+   },
+   {
+    "name": "Fuzzing",
+    "documentation": {
+     "shortDescription": "Determines if the project uses fuzzing.",
+     "url": "https://github.com/ossf/scorecard/blob/d1fab88f54636ff366076edfc5c239f97b3c8e66/docs/checks.md#fuzzing"
+    },
+    "score": 10,
+    "reason": "project is fuzzed",
+    "details": [
+     "Info: OSSFuzz integration found"
+    ]
+   },
+   {
+    "name": "Pinned-Dependencies",
+    "documentation": {
+     "shortDescription": "Determines if the project has declared and pinned the dependencies of its build process.",
+     "url": "https://github.com/ossf/scorecard/blob/d1fab88f54636ff366076edfc5c239f97b3c8e66/docs/checks.md#pinned-dependencies"
+    },
+    "score": 0,
+    "reason": "dependency not pinned by hash detected -- score normalized to 0",
+    "details": [
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/benchmark.yml:17: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/benchmark.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/benchmark.yml:31: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/benchmark.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/check-migrations.yml:44: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/check-migrations.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/check-migrations.yml:49: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/check-migrations.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/check_commit_messages.yml:21: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/check_commit_messages.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/check_commit_messages.yml:79: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/check_commit_messages.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/check_pr_quality.yml:24: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/check_pr_quality.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/check_pr_quality.yml:32: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/check_pr_quality.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/coverage_comment.yml:27: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/coverage_comment.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/coverage_comment.yml:34: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/coverage_comment.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/coverage_tests.yml:38: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/coverage_tests.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/coverage_tests.yml:44: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/coverage_tests.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/coverage_tests.yml:92: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/coverage_tests.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/docs.yml:31: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/docs.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/docs.yml:35: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/docs.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/labels.yml:26: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/labels.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/linters.yml:92: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/linters.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/linters.yml:96: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/linters.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/linters.yml:27: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/linters.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/linters.yml:31: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/linters.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/linters.yml:47: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/linters.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/linters.yml:51: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/linters.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/linters.yml:67: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/linters.yml/main?enable=pin",
+     "Warn: third-party GitHubAction not pinned by hash: .github/workflows/linters.yml:71: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/linters.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/linters.yml:78: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/linters.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/new_contributor_pr.yml:21: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/new_contributor_pr.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/playwright.yml:24: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/playwright.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/playwright.yml:28: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/playwright.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/playwright.yml:68: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/playwright.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/playwright.yml:72: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/playwright.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/postgis.yml:43: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/postgis.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/python_matrix.yml:26: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/python_matrix.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/python_matrix.yml:44: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/python_matrix.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/python_matrix.yml:48: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/python_matrix.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/schedule_tests.yml:28: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/schedule_tests.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/schedule_tests.yml:32: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/schedule_tests.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/schedule_tests.yml:49: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/schedule_tests.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/schedule_tests.yml:53: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/schedule_tests.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/schedule_tests.yml:80: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/schedule_tests.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/schedule_tests.yml:84: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/schedule_tests.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/schedule_tests.yml:100: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/schedule_tests.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/schedule_tests.yml:104: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/schedule_tests.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/schedule_tests.yml:143: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/schedule_tests.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/schedule_tests.yml:147: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/schedule_tests.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/schedule_tests.yml:195: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/schedule_tests.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/schedule_tests.yml:199: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/schedule_tests.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/schedules.yml:25: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/schedules.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/screenshots.yml:24: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/screenshots.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/screenshots.yml:28: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/screenshots.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/screenshots.yml:48: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/screenshots.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/screenshots.yml:65: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/screenshots.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/tests.yml:31: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/tests.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/tests.yml:35: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/tests.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/tests.yml:59: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/tests.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/tests.yml:63: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/tests.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/tests.yml:82: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/tests.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/tests.yml:86: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/tests.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/tests.yml:102: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/tests.yml/main?enable=pin",
+     "Warn: GitHub-owned GitHubAction not pinned by hash: .github/workflows/tests.yml:106: update your workflow using https://app.stepsecurity.io/secureworkflow/django/django/tests.yml/main?enable=pin",
+     "Warn: pipCommand not pinned by hash: .github/workflows/benchmark.yml:30",
+     "Warn: pipCommand not pinned by hash: .github/workflows/check-migrations.yml:57",
+     "Warn: pipCommand not pinned by hash: .github/workflows/check-migrations.yml:58",
+     "Warn: pipCommand not pinned by hash: .github/workflows/coverage_tests.yml:56",
+     "Warn: pipCommand not pinned by hash: .github/workflows/coverage_tests.yml:57",
+     "Warn: pipCommand not pinned by hash: .github/workflows/coverage_tests.yml:58",
+     "Warn: pipCommand not pinned by hash: .github/workflows/docs.yml:43",
+     "Warn: pipCommand not pinned by hash: .github/workflows/linters.yml:35",
+     "Warn: pipCommand not pinned by hash: .github/workflows/linters.yml:55",
+     "Warn: npmCommand not pinned by hash: .github/workflows/linters.yml:102",
+     "Warn: pipCommand not pinned by hash: .github/workflows/playwright.yml:39",
+     "Warn: pipCommand not pinned by hash: .github/workflows/playwright.yml:40",
+     "Warn: pipCommand not pinned by hash: .github/workflows/playwright.yml:83",
+     "Warn: pipCommand not pinned by hash: .github/workflows/playwright.yml:84",
+     "Warn: pipCommand not pinned by hash: .github/workflows/python_matrix.yml:59",
+     "Warn: pipCommand not pinned by hash: .github/workflows/python_matrix.yml:60",
+     "Warn: pipCommand not pinned by hash: .github/workflows/schedule_tests.yml:115",
+     "Warn: pipCommand not pinned by hash: .github/workflows/schedule_tests.yml:116",
+     "Warn: pipCommand not pinned by hash: .github/workflows/schedule_tests.yml:158",
+     "Warn: pipCommand not pinned by hash: .github/workflows/schedule_tests.yml:159",
+     "Warn: pipCommand not pinned by hash: .github/workflows/schedule_tests.yml:210",
+     "Warn: pipCommand not pinned by hash: .github/workflows/schedule_tests.yml:211",
+     "Warn: pipCommand not pinned by hash: .github/workflows/schedule_tests.yml:63",
+     "Warn: pipCommand not pinned by hash: .github/workflows/schedule_tests.yml:64",
+     "Warn: pipCommand not pinned by hash: .github/workflows/schedule_tests.yml:71",
+     "Warn: npmCommand not pinned by hash: .github/workflows/schedule_tests.yml:92",
+     "Warn: pipCommand not pinned by hash: .github/workflows/screenshots.yml:39",
+     "Warn: pipCommand not pinned by hash: .github/workflows/screenshots.yml:40",
+     "Warn: npmCommand not pinned by hash: .github/workflows/tests.yml:94",
+     "Warn: pipCommand not pinned by hash: .github/workflows/tests.yml:70",
+     "Warn: pipCommand not pinned by hash: .github/workflows/tests.yml:71",
+     "Info:   0 out of  58 GitHub-owned GitHubAction dependencies pinned",
+     "Info:   5 out of   6 third-party GitHubAction dependencies pinned",
+     "Info:   0 out of   3 npmCommand dependencies pinned",
+     "Info:   0 out of  28 pipCommand dependencies pinned"
+    ]
+   },
+   {
+    "name": "SAST",
+    "documentation": {
+     "shortDescription": "Determines if the project uses static code analysis.",
+     "url": "https://github.com/ossf/scorecard/blob/d1fab88f54636ff366076edfc5c239f97b3c8e66/docs/checks.md#sast"
+    },
+    "score": 0,
+    "reason": "SAST tool is not run on all commits -- score normalized to 0",
+    "details": [
+     "Warn: 0 commits out of 30 are checked with a SAST tool"
+    ]
+   }
+  ],
+  "overallScore": 6.7,
+  "metadata": []
+ },
+ "ossFuzz": {
+  "lineCount": 31067,
+  "lineCoverCount": 9082,
+  "date": "2025-01-20T00:00:00Z",
+  "configUrl": "https://github.com/google/oss-fuzz/tree/master/projects/django"
+ }
+}

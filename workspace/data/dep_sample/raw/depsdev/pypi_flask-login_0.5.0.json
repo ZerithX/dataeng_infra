@@ -1,0 +1,39 @@
+{
+ "versionKey": {
+  "system": "PYPI",
+  "name": "flask-login",
+  "version": "0.5.0"
+ },
+ "publishedAt": "2020-02-09T16:55:42Z",
+ "isDefault": false,
+ "isDeprecated": false,
+ "deprecatedReason": "",
+ "licenses": [
+  "MIT"
+ ],
+ "advisoryKeys": [],
+ "links": [
+  {
+   "label": "SOURCE_REPO",
+   "url": "https://github.com/maxcountryman/flask-login"
+  }
+ ],
+ "slsaProvenances": [],
+ "attestations": [],
+ "registries": [
+  "https://pypi.org/simple"
+ ],
+ "relatedProjects": [
+  {
+   "projectKey": {
+    "id": "github.com/maxcountryman/flask-login"
+   },
+   "relationProvenance": "UNVERIFIED_METADATA",
+   "relationType": "SOURCE_REPO"
+  }
+ ],
+ "projectStatus": {
+  "status": "active",
+  "reason": ""
+ }
+}

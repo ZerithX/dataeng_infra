@@ -1,0 +1,61 @@
+{
+ "versionKey": {
+  "system": "NPM",
+  "name": "express",
+  "version": "4.17.1"
+ },
+ "publishedAt": "2019-05-26T04:25:34Z",
+ "isDefault": false,
+ "isDeprecated": false,
+ "deprecatedReason": "",
+ "licenses": [
+  "MIT"
+ ],
+ "advisoryKeys": [
+  {
+   "id": "GHSA-qw6h-vgh9-j6wx"
+  },
+  {
+   "id": "GHSA-rv95-896h-c2vc"
+  }
+ ],
+ "links": [
+  {
+   "label": "HOMEPAGE",
+   "url": "http://expressjs.com/"
+  },
+  {
+   "label": "ISSUE_TRACKER",
+   "url": "https://github.com/expressjs/express/issues"
+  },
+  {
+   "label": "ORIGIN",
+   "url": "https://registry.npmjs.org/express/4.17.1"
+  },
+  {
+   "label": "SOURCE_REPO",
+   "url": "git+https://github.com/expressjs/express.git"
+  }
+ ],
+ "slsaProvenances": [],
+ "attestations": [],
+ "registries": [
+  "https://registry.npmjs.org/"
+ ],
+ "relatedProjects": [
+  {
+   "projectKey": {
+    "id": "github.com/expressjs/express"
+   },
+   "relationProvenance": "UNVERIFIED_METADATA",
+   "relationType": "ISSUE_TRACKER"
+  },
+  {
+   "projectKey": {
+    "id": "github.com/expressjs/express"
+   },
+   "relationProvenance": "UNVERIFIED_METADATA",
+   "relationType": "SOURCE_REPO"
+  }
+ ]
+}

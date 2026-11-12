@@ -1,0 +1,64 @@
+{
+ "versionKey": {
+  "system": "NPM",
+  "name": "ws",
+  "version": "7.4.2"
+ },
+ "publishedAt": "2020-12-29T20:19:39Z",
+ "isDefault": false,
+ "isDeprecated": false,
+ "deprecatedReason": "",
+ "licenses": [
+  "MIT"
+ ],
+ "advisoryKeys": [
+  {
+   "id": "GHSA-3h5v-q93c-6h6q"
+  },
+  {
+   "id": "GHSA-6fc8-4gx4-v693"
+  },
+  {
+   "id": "GHSA-96hv-2xvq-fx4p"
+  }
+ ],
+ "links": [
+  {
+   "label": "HOMEPAGE",
+   "url": "https://github.com/websockets/ws"
+  },
+  {
+   "label": "ISSUE_TRACKER",
+   "url": "https://github.com/websockets/ws/issues"
+  },
+  {
+   "label": "ORIGIN",
+   "url": "https://registry.npmjs.org/ws/7.4.2"
+  },
+  {
+   "label": "SOURCE_REPO",
+   "url": "git+https://github.com/websockets/ws.git"
+  }
+ ],
+ "slsaProvenances": [],
+ "attestations": [],
+ "registries": [
+  "https://registry.npmjs.org/"
+ ],
+ "relatedProjects": [
+  {
+   "projectKey": {
+    "id": "github.com/websockets/ws"
+   },
+   "relationProvenance": "UNVERIFIED_METADATA",
+   "relationType": "ISSUE_TRACKER"
+  },
+  {
+   "projectKey": {
+    "id": "github.com/websockets/ws"
+   },
+   "relationProvenance": "UNVERIFIED_METADATA",
+   "relationType": "SOURCE_REPO"
+  }
+ ]
+}

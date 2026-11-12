@@ -1,0 +1,20 @@
+Run 2026-11-11 12:53 UTC | 20 dependencies, 3 projects
+HTTP calls per source: pypi=8 (errors 0), depsdev=32 (errors 0), npm=8 (errors 0), packagist=4 (errors 0), osv=266 (errors 0), github=20 (errors 1)
+Tables written: registry_release(3754), depsdev_project(16), exposure(265), vulnerability(265), github_repo(20), dependency(20)
+
+IDENTITY (the crosswalk problem)
+  PyPI names whose separators change under PEP 503 (e.g. Flask_Login -> flask-login): ['Flask_Login']
+  PyPI names that differ only by case: ['Flask', 'Jinja2', 'PyYAML', 'Pillow', 'Django']
+  Repo URL registry vs deps.dev: {'BOTH_EQUAL': 13, 'DEPSDEV_ONLY': 1, 'BOTH_DIFFERENT': 2, 'REGISTRY_ONLY': 4}
+  GitHub repos renamed/moved: 1 ['bitinn/node-fetch']
+
+DATA QUALITY
+  Versions not found in registry: []
+  Missing licence: ['PYPI:jinja2']
+  Vulnerabilities: 265 OSV ids; withdrawn 0; without CVSS vector 38; CVE ids shared by >1 OSV id (duplicates to merge): 89
+
+ANSWERS THE MART WOULD GIVE (sample)
+  Dependencies with >=1 known vulnerability: 18 of 20
+  Libyears: total 112.3, median 5.86, max 7.37
+  No release for >1 year (abandonment signal): ['PYPI:jinja2', 'PYPI:pyyaml', 'PYPI:flask-login', 'NPM:minimist', 'NPM:node-fetch']
+  Archived GitHub repos: []

@@ -1,0 +1,72 @@
+# Dependency Risk Mart — Architecture and Decision Records (G2, EV-G2-01)
+
+Version 0.1 · 12 November 2026 · prepared with AI assistance (Claude), reviewed by the group.
+
+![Architecture](architecture_deprisk.png)
+
+## 1. Layers and responsibilities
+
+| Layer | Objects | Responsibility | Never does |
+| --- | --- | --- | --- |
+| Source | SRC-01..05 | Provide data through read-only calls or files | Receive writes from us |
+| Raw | `raw.api_response` | Keep every response as received (JSONB), with request key, request body and SHA-256; append-only | Change or delete data |
+| Staging | 19 `stg.*` tables | Flatten JSON, cast types, convert to UTC, normalise names (PEP 503, `v` prefix), upsert on natural keys | Merge identities across sources |
+| Master data | `mdm.package_identity`, `mdm.vuln_identity` | One identity per package (name ↔ purl ↔ repository) and per vulnerability (CVE ↔ GHSA ↔ PYSEC) | Hide conflicts: they are labelled (`CONFLICT`, `RESOLVED_BY_GITHUB`) |
+| Quality | `dq.rule_catalog`, `dq.quarantine`, `dq.scorecard` | Evaluate 8 rules per run; quarantine failing records; block the mart on CRITICAL failures | Delete failing records |
+| Reconciliation | `ops.reconciliation` | Compare sources (REC-ADV-01, REC-REL-01) and the alias merge (REC-VUL-01) | Silently accept mismatches |
+| Mart | `mart.*` (4 facts, 8 dimensions) | Star schema with declared grain and SCD Type 2 for packages | Expose raw or staging columns |
+| Serving | `semantic.*` views | KPI answers for the consumer through role `analyst_ro` | Grant access to other schemas |
+| Operations | `ops.endpoint_registry`, `ops.load_log`, `ops.pipeline_runs` | Drive ingestion from metadata; watermark; run log | Store secrets |
+
+## 2. Data flow and schedule
+
+Airflow DAG `dep_risk` runs daily at 03:00 WIB and triggers one Hop workflow per step:
+
+1. `load_manifests` (SRC-01) — re-read only when the file hash changes.
+2. `ingest_registry` (SRC-02) — PyPI, npm, Packagist per package in the manifests.
+3. `ingest_osv` (SRC-03) — one `querybatch` with the exact pinned versions, then `GET /v1/vulns/{id}` for ids whose `modified` is newer than the watermark.
+4. `ingest_depsdev` (SRC-04) and `ingest_github` (SRC-05) — after step 2, because repository URLs come from the registries.
+5. `raw_to_staging` → `identity_crosswalk` → `quality_gate` → `build_mart` → `reconcile_and_freshness`.
+
+Retries live in Airflow only (2 retries, 5 minutes apart). The load log is written only after a request succeeds, so a failed run resumes where it stopped.
+
+## 3. Architecture decision records
+
+### ADR-01 — Raw layer as JSONB in PostgreSQL
+- **Decision:** store every response in `raw.api_response` (JSONB) with request key, request body and payload hash.
+- **Alternatives:** JSON files on a volume; MinIO object storage.
+- **Rationale:** volume is small (11 MB for 20 dependencies in EV-G1-01); reconciliation and lineage need SQL access to raw data; the hash makes reloads idempotent (a second load of the sample inserted 0 rows).
+- **Consequences:** raw grows with every changed response; retention is "until project closure". Large documents (one PyPI document is 3.3 MB) are acceptable at this scale.
+
+### ADR-02 — Let OSV match versions to vulnerabilities
+- **Decision:** send exact pinned versions to `POST /v1/querybatch`; keep the queries in `request_body`.
+- **Alternatives:** download all advisories and evaluate version ranges ourselves.
+- **Rationale:** range semantics differ by ecosystem (SemVer, PEP 440, Composer); re-implementing them is error-prone and out of scope.
+- **Consequences:** exposure depends on OSV's matcher; it is cross-checked against deps.dev advisory keys (REC-ADV-01: 15 PASS, 1 FAIL, 4 EXCEPTION in the sample).
+
+### ADR-03 — Vulnerability key = CVE
+- **Decision:** `mdm.vuln_identity.vuln_key` is the smallest CVE among the record's id and aliases, else a CVE borrowed through a shared alias, else the OSV id.
+- **Alternatives:** count OSV ids as they come.
+- **Rationale:** in the sample 265 OSV ids are 178 unique vulnerabilities; counting ids would inflate KPIs by 49%.
+- **Consequences:** severity is taken from the highest-severity record with the same key (86 PYSEC records filled from GHSA aliases; 2 remain unknown and are quarantined as WARNING).
+
+### ADR-04 — Canonical repository resolved through GitHub
+- **Decision:** the canonical repository is the `full_name` GitHub returns for the registry or deps.dev URL (it follows renames); conflicts are labelled, not overwritten.
+- **Alternatives:** trust the registry URL or the deps.dev URL alone.
+- **Rationale:** sample: `bitinn/node-fetch` (deps.dev) redirects to `node-fetch/node-fetch` (registry) → `RESOLVED_BY_GITHUB`; `substack/minimist` (deps.dev) returns HTTP 404 → `CONFLICT`, quarantined by DQ-REPO-01.
+- **Consequences:** the GitHub step must request both candidate URLs when they differ (the sample requested only one).
+
+### ADR-05 — Ingestion in Apache Hop, Python in Airflow as fallback
+- **Decision:** ingestion workflows are built in Hop (REST client, JSON input, Delay row), driven by `ops.endpoint_registry`; transformations are SQL functions called from Hop.
+- **Alternatives:** Python tasks in Airflow for all ingestion.
+- **Rationale:** the course is built on Hop; metadata-driven ingestion keeps one generic workflow for all endpoints.
+- **Consequences:** if the OSV batch POST or pagination proves impractical in Hop, a Python task may replace that single step, with instructor approval, documented as ADR-05a.
+
+## 4. Non-functional targets (proposed, to confirm at G6)
+
+| Signal | Target |
+| --- | --- |
+| Advisory freshness | ≤ 24 hours between OSV `modified` and availability in `semantic` |
+| DAG success rate | ≥ 95% of scheduled runs per week |
+| Rebuild from empty database | One bootstrap + one manual trigger, reconciliation report produced |
+| Access | `analyst_ro` denied on `raw`, `stg`, `mdm`, `dq`, `mart`, `ops` (tested: denied on `raw` and `mart`) |

@@ -1,0 +1,61 @@
+{
+ "versionKey": {
+  "system": "NPM",
+  "name": "moment",
+  "version": "2.29.1"
+ },
+ "publishedAt": "2020-10-06T11:21:28Z",
+ "isDefault": false,
+ "isDeprecated": false,
+ "deprecatedReason": "",
+ "licenses": [
+  "MIT"
+ ],
+ "advisoryKeys": [
+  {
+   "id": "GHSA-8hfj-j24r-96c4"
+  },
+  {
+   "id": "GHSA-wc69-rhjr-hc9g"
+  }
+ ],
+ "links": [
+  {
+   "label": "HOMEPAGE",
+   "url": "https://momentjs.com"
+  },
+  {
+   "label": "ISSUE_TRACKER",
+   "url": "https://github.com/moment/moment/issues"
+  },
+  {
+   "label": "ORIGIN",
+   "url": "https://registry.npmjs.org/moment/2.29.1"
+  },
+  {
+   "label": "SOURCE_REPO",
+   "url": "git+https://github.com/moment/moment.git"
+  }
+ ],
+ "slsaProvenances": [],
+ "attestations": [],
+ "registries": [
+  "https://registry.npmjs.org/"
+ ],
+ "relatedProjects": [
+  {
+   "projectKey": {
+    "id": "github.com/moment/moment"
+   },
+   "relationProvenance": "UNVERIFIED_METADATA",
+   "relationType": "ISSUE_TRACKER"
+  },
+  {
+   "projectKey": {
+    "id": "github.com/moment/moment"
+   },
+   "relationProvenance": "UNVERIFIED_METADATA",
+   "relationType": "SOURCE_REPO"
+  }
+ ]
+}

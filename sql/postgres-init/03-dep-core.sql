@@ -1,0 +1,197 @@
+-- =====================================================================
+-- Dependency Risk Mart - 03: raw, ops, mdm, dq  (G2)
+-- Runs automatically ONLY when the PostgreSQL volume is empty; otherwise run it
+-- manually (CloudBeaver / psql). Idempotent: safe to run again.
+-- Vocabulary follows the lecturer's evidence workbook.
+-- Prepared with AI assistance (Claude); reviewed and owned by the group.
+-- =====================================================================
+
+-- ---------------------------------------------------------------- RAW
+-- Every API response / manifest exactly as received (append-only).
+-- request_body keeps POST queries (OSV querybatch), so results can be traced
+-- back to the exact package versions that were asked for.
+CREATE TABLE IF NOT EXISTS raw.api_response (
+  response_id    bigserial PRIMARY KEY,
+  run_id         text        NOT NULL,
+  source_system  text        NOT NULL CHECK (source_system IN ('MANIFEST','PYPI','NPM','PACKAGIST','OSV','DEPSDEV','GITHUB')),
+  endpoint       text        NOT NULL,     -- package | vuln | querybatch | version | project | repo | manifest
+  request_key    text        NOT NULL,     -- e.g. 'requests', 'GHSA-j8r2-6x86-q33q', 'pypi/requests/2.25.1', 'psf/requests'
+  request_url    text,
+  request_body   jsonb,
+  http_status    integer,
+  fetched_at     timestamptz NOT NULL DEFAULT now(),
+  payload        jsonb       NOT NULL,
+  payload_sha256 text        NOT NULL,
+  UNIQUE (source_system, endpoint, request_key, payload_sha256)
+);
+CREATE INDEX IF NOT EXISTS ix_dep_raw_lookup ON raw.api_response (source_system, endpoint, request_key, fetched_at DESC);
+
+CREATE OR REPLACE VIEW raw.v_api_response_latest AS
+SELECT DISTINCT ON (source_system, endpoint, request_key) *
+FROM raw.api_response
+WHERE http_status IS NULL OR http_status = 200
+ORDER BY source_system, endpoint, request_key, fetched_at DESC, response_id DESC;
+
+-- ---------------------------------------------------------------- OPS
+-- Source inventory = workbook sheet "Sources" (SRC-01..SRC-05)
+CREATE TABLE IF NOT EXISTS ops.source_inventory (
+  source_id      text PRIMARY KEY,
+  source_name    text NOT NULL,
+  systems        text[] NOT NULL,          -- raw.source_system values covered
+  system_type    text NOT NULL,
+  provider       text NOT NULL,
+  access_method  text NOT NULL,
+  authentication text NOT NULL,
+  rate_limit     text NOT NULL,
+  terms_status   text NOT NULL,
+  update_pattern text NOT NULL
+);
+INSERT INTO ops.source_inventory VALUES
+ ('SRC-01','Application dependency manifests', ARRAY['MANIFEST'],'Files (requirements.txt, package.json, composer.json)','Application owners (group repositories)','File read; hash-based change detection','None (own repositories)','n/a','Own data','When an application changes its dependencies'),
+ ('SRC-02','Package registries (PyPI JSON API, npm registry, Packagist)', ARRAY['PYPI','NPM','PACKAGIST'],'REST API, JSON','Python Software Foundation; npm, Inc.; Packagist','Read-only GET per package','None','Polite throttle 0.2 s','To record in workbook before G2 sign-off','Continuous: new releases at any time'),
+ ('SRC-03','OSV.dev vulnerability database', ARRAY['OSV'],'REST API, JSON','OSV.dev (Google open source)','POST /v1/querybatch with exact versions; GET /v1/vulns/{id}','None','Polite throttle 0.2 s','Licence per contributing database; to record','Continuous; "modified" changes daily'),
+ ('SRC-04','deps.dev API (Open Source Insights)', ARRAY['DEPSDEV'],'REST API, JSON','Google','Read-only GET (versions, projects)','None','Polite throttle 0.2 s','To record in workbook before G2 sign-off','Continuous; Scorecard refreshed periodically'),
+ ('SRC-05','GitHub REST API', ARRAY['GITHUB'],'REST API, JSON','GitHub','Read-only GET /repos/{owner}/{repo}','Fine-grained token (public repositories, read-only) from .env','About 60 req/h without token, 5,000 req/h with token','GitHub terms for API use; public repository data','Continuous; pushed_at changes on every push')
+ON CONFLICT (source_id) DO NOTHING;
+
+-- Metadata-driven ingestion: one row per endpoint the Hop pipeline calls
+CREATE TABLE IF NOT EXISTS ops.endpoint_registry (
+  source_system  text    NOT NULL,
+  endpoint       text    NOT NULL,
+  http_method    text    NOT NULL DEFAULT 'GET',
+  url_template   text    NOT NULL,
+  key_param      text    NOT NULL,
+  min_interval_s numeric NOT NULL,
+  stg_tables     text    NOT NULL,
+  watermark      text,
+  active         boolean NOT NULL DEFAULT true,
+  PRIMARY KEY (source_system, endpoint)
+);
+INSERT INTO ops.endpoint_registry VALUES
+ ('MANIFEST','manifest','FILE','file://${PROJECT_HOME}/../data/manifests/{project}/{file}','project/file',0,'stg.manifest_dependency','sha256 of the file',true),
+ ('PYPI','package','GET','${PYPI_BASE_URL}/pypi/{name}/json','name',0.2,'stg.pypi_package, stg.pypi_release_file, stg.pypi_classifier','max upload_time',true),
+ ('NPM','package','GET','${NPM_BASE_URL}/{name_urlencoded}','name',0.2,'stg.npm_package, stg.npm_version_time, stg.npm_dist_tag','time.modified',true),
+ ('PACKAGIST','package','GET','${PACKAGIST_BASE_URL}/p2/{vendor}/{package}.json','vendor/package',0.2,'stg.packagist_version','max version time',true),
+ ('OSV','querybatch','POST','${OSV_BASE_URL}/v1/querybatch','manifest snapshot',0.2,'stg.osv_exposure','per run (exact versions)',true),
+ ('OSV','vuln','GET','${OSV_BASE_URL}/v1/vulns/{id}','vuln id',0.2,'stg.osv_vulnerability, stg.osv_alias, stg.osv_range_event','modified',true),
+ ('DEPSDEV','version','GET','${DEPSDEV_BASE_URL}/v3/systems/{system}/packages/{name}/versions/{version}','system/name/version',0.2,'stg.depsdev_version, stg.depsdev_version_advisory, stg.depsdev_related_project','snapshot',true),
+ ('DEPSDEV','project','GET','${DEPSDEV_BASE_URL}/v3/projects/{project_id_urlencoded}','project id',0.2,'stg.depsdev_project','scorecard.date',true),
+ ('GITHUB','repo','GET','${GITHUB_API_URL}/repos/{owner}/{repo}','owner/repo',1.0,'stg.github_repo','daily snapshot',true)
+ON CONFLICT (source_system, endpoint) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS ops.load_log (
+  source_system    text        NOT NULL,
+  endpoint         text        NOT NULL,
+  request_key      text        NOT NULL,
+  status           text        NOT NULL CHECK (status IN ('SUCCESS','FAILED','EMPTY','NOT_FOUND')),
+  last_response_id bigint,
+  attempts         integer     NOT NULL DEFAULT 1,
+  watermark_value  text,                    -- e.g. max OSV modified seen
+  last_run_id      text,
+  last_success_at  timestamptz,
+  message          text,
+  PRIMARY KEY (source_system, endpoint, request_key)
+);
+
+ALTER TABLE ops.pipeline_runs ADD COLUMN IF NOT EXISTS run_ref        text;
+ALTER TABLE ops.pipeline_runs ADD COLUMN IF NOT EXISTS source_system  text;
+ALTER TABLE ops.pipeline_runs ADD COLUMN IF NOT EXISTS rows_rejected  bigint;
+ALTER TABLE ops.pipeline_runs ADD COLUMN IF NOT EXISTS watermark_from text;
+ALTER TABLE ops.pipeline_runs ADD COLUMN IF NOT EXISTS watermark_to   text;
+
+CREATE TABLE IF NOT EXISTS ops.reconciliation (
+  recon_id    bigserial PRIMARY KEY,
+  run_id      text        NOT NULL,
+  check_id    text        NOT NULL,      -- REC-xx
+  scope_key   text        NOT NULL,
+  expected    numeric,
+  actual      numeric,
+  difference  numeric GENERATED ALWAYS AS (actual - expected) STORED,
+  tolerance   numeric     NOT NULL DEFAULT 0,
+  status      text        NOT NULL CHECK (status IN ('PASS','FAIL','EXCEPTION')),
+  note        text,
+  checked_at  timestamptz NOT NULL DEFAULT now()
+);
+
+-- ---------------------------------------------------------------- MDM
+-- One identity per package across manifest, registry, deps.dev and GitHub
+CREATE TABLE IF NOT EXISTS mdm.package_identity (
+  package_key        text PRIMARY KEY,        -- 'PYPI:flask-login', 'NPM:axios', 'PACKAGIST:guzzlehttp/guzzle'
+  ecosystem          text NOT NULL,
+  manifest_names     text[],                  -- spellings seen in manifests, e.g. {Flask_Login}
+  purl               text,                    -- 'pkg:pypi/flask-login'
+  repo_key_registry  text,
+  repo_key_depsdev   text,
+  repo_key_github    text,                    -- full_name GitHub actually returns (follows renames)
+  repo_key_canonical text,
+  repo_match         text NOT NULL,           -- ALL_EQUAL, RESOLVED_BY_GITHUB, CONFLICT, SINGLE_SOURCE, NONE
+  review_status      text NOT NULL DEFAULT 'AUTO',
+  updated_at         timestamptz NOT NULL DEFAULT now()
+);
+
+-- One identity per vulnerability: CVE when available, else the OSV id
+CREATE TABLE IF NOT EXISTS mdm.vuln_identity (
+  vuln_id        text PRIMARY KEY,            -- OSV id (GHSA-, PYSEC-, ...)
+  vuln_key       text NOT NULL,               -- 'CVE-2023-32681' or the OSV id
+  key_method     text NOT NULL,               -- CVE_ALIAS, SHARED_ALIAS, OWN_ID
+  severity_own   text,
+  severity_final text,                        -- after filling from aliases
+  severity_from  text,                        -- OWN, ALIAS:<id>, NONE
+  updated_at     timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ix_vuln_identity_key ON mdm.vuln_identity (vuln_key);
+
+-- ---------------------------------------------------------------- DQ
+CREATE TABLE IF NOT EXISTS dq.rule_catalog (
+  rule_id         text PRIMARY KEY,
+  dataset         text NOT NULL,
+  field           text,
+  dq_dimension    text NOT NULL,
+  rule_condition  text NOT NULL,
+  severity        text NOT NULL CHECK (severity IN ('INFO','WARNING','CRITICAL')),
+  failure_action  text NOT NULL CHECK (failure_action IN ('WARN','QUARANTINE','REJECT','EXCEPTION','PASS')),
+  rule_owner      text NOT NULL,
+  pass_target     numeric NOT NULL CHECK (pass_target BETWEEN 0 AND 1),
+  business_reason text NOT NULL,
+  status          text NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT','ACTIVE','RETIRED'))
+);
+INSERT INTO dq.rule_catalog VALUES
+ ('DQ-VER-01','stg.manifest_dependency','version_used','Validity','Pinned version exists in its registry release list','CRITICAL','QUARANTINE','Lead B (staging)',1,'A version that does not exist cannot be matched to vulnerabilities or ages','ACTIVE'),
+ ('DQ-PKG-01','mdm.package_identity','package_key','Uniqueness','One package_key per normalised package name and ecosystem','CRITICAL','QUARANTINE','Lead B (staging)',1,'Flask_Login and flask-login must be the same package','ACTIVE'),
+ ('DQ-VUL-01','mdm.vuln_identity','vuln_key','Uniqueness','KPIs count vuln_key, never raw OSV ids (alias merge)','CRITICAL','EXCEPTION','Lead C (quality)',1,'265 OSV ids in the sample are 178 unique vulnerabilities','ACTIVE'),
+ ('DQ-VUL-02','mdm.vuln_identity','severity_final','Completeness','Severity known after filling from aliases','WARNING','WARN','Lead C (quality)',0.98,'All PYSEC records lack severity; GHSA aliases provide it','ACTIVE'),
+ ('DQ-VUL-03','stg.osv_vulnerability','withdrawn_utc','Validity','Withdrawn advisories are excluded from exposure KPIs','WARNING','EXCEPTION','Lead C (quality)',1,'A withdrawn advisory is not a real vulnerability','ACTIVE'),
+ ('DQ-REPO-01','mdm.package_identity','repo_key_canonical','Referential integrity','Canonical repository resolves on GitHub (HTTP 200)','WARNING','WARN','Lead A (ingestion)',0.95,'Moved or deleted repositories (e.g. substack/minimist 404) break health KPIs','ACTIVE'),
+ ('DQ-REL-01','stg.pypi_release_file','upload_time_utc','Completeness','Release used for libyears has a timestamp','WARNING','WARN','Lead B (staging)',0.98,'Releases without files have no date (23 in the sample)','ACTIVE'),
+ ('DQ-LIC-01','stg.pypi_package / stg.npm_package / stg.packagist_version','license','Completeness','Licence present, with PyPI classifier fallback','INFO','WARN','Lead C (quality)',0.95,'Licence risk (Q3 context) needs a value; jinja2 has it only in classifiers','ACTIVE'),
+ ('REC-ADV-01','stg.depsdev_version_advisory vs stg.osv_exposure','advisory ids','Consistency','Advisory ids per package version: deps.dev = OSV','WARNING','EXCEPTION','Lead A (ingestion)',0.9,'Two sources must agree on which advisories affect a version; Packagist is not covered by deps.dev','ACTIVE'),
+ ('REC-REL-01','stg.depsdev_version vs registry release tables','published date','Consistency','Pinned version publish date: deps.dev = registry (same day)','INFO','WARN','Lead A (ingestion)',0.95,'Checks that both sources describe the same release','DRAFT')
+ON CONFLICT (rule_id) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS dq.quarantine (
+  quarantine_id     bigserial PRIMARY KEY,
+  run_id            text        NOT NULL,
+  source_system     text        NOT NULL,
+  dataset           text        NOT NULL,
+  business_key      text        NOT NULL,
+  rule_id           text        NOT NULL REFERENCES dq.rule_catalog(rule_id),
+  severity          text        NOT NULL,
+  failure_reason    text        NOT NULL,
+  detected_at       timestamptz NOT NULL DEFAULT now(),
+  payload           jsonb,
+  resolution_status text        NOT NULL DEFAULT 'OPEN' CHECK (resolution_status IN ('OPEN','TRIAGED','FIXED','ACCEPTED','REPROCESSED')),
+  resolved_at       timestamptz,
+  resolution_note   text,
+  UNIQUE (rule_id, business_key, resolution_status)
+);
+
+CREATE TABLE IF NOT EXISTS dq.scorecard (
+  run_id       text        NOT NULL,
+  dataset      text        NOT NULL,
+  rule_id      text        NOT NULL,
+  checked_rows bigint      NOT NULL,
+  passed_rows  bigint      NOT NULL,
+  pass_pct     numeric GENERATED ALWAYS AS (round(100.0 * passed_rows / NULLIF(checked_rows,0), 2)) STORED,
+  computed_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (run_id, dataset, rule_id)
+);

@@ -1,0 +1,33 @@
+flowchart LR
+  subgraph SRC["Sources (read-only, public)"]
+    direction TB
+    S1["SRC-01 Manifests<br/>requirements.txt · package.json · composer.json"]
+    S2["SRC-02 Registries<br/>PyPI · npm · Packagist"]
+    S3["SRC-03 OSV.dev<br/>advisories · aliases · fixed versions"]
+    S4["SRC-04 deps.dev<br/>versions · advisory keys · Scorecard"]
+    S5["SRC-05 GitHub API<br/>repository health (token in .env)"]
+  end
+
+  subgraph PG["PostgreSQL labdata (Docker)"]
+    direction TB
+    RAW["raw.api_response<br/>JSONB as received · append-only"]
+    STG["stg · 19 tables<br/>PEP 503 names · UTC · strip 'v'"]
+    MDM["mdm · crosswalks<br/>package_identity · vuln_identity (CVE key)"]
+    DQ["dq · 8 rules<br/>quarantine · scorecard"]
+    MART["mart · star schema<br/>4 facts · 8 dimensions (SCD2 package)"]
+    SEM["semantic views<br/>KPI-01..03 · read-only"]
+    REC["ops.reconciliation<br/>REC-ADV-01 · REC-VUL-01 · REC-REL-01"]
+    RAW --> STG --> MDM --> DQ --> MART --> SEM
+    MDM --> REC
+  end
+
+  CON["Consumer<br/>technical lead<br/>Superset / notebook · role analyst_ro"]
+
+  subgraph ORCH["Orchestration"]
+    direction LR
+    AF["Airflow DAG dep_risk<br/>daily 03:00 WIB · retries"] -->|trigger| HOP["Apache Hop<br/>hop-run per workflow"]
+  end
+
+  SRC -->|"Hop ingestion · watermark: OSV modified, release time"| RAW
+  SEM --> CON
+  HOP -.->|runs every step| PG
