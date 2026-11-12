@@ -12,7 +12,7 @@ Versi 0.1 · 12 November 2026 · disiapkan dengan bantuan AI (Claude), wajib dir
 | `sql/postgres-init/03-dep-core.sql` | `raw.api_response` (JSONB), `ops.source_inventory`, `ops.endpoint_registry` (9 endpoint), `ops.load_log`, `ops.reconciliation`, `mdm.*`, `dq.rule_catalog` (10 aturan), `dq.quarantine`, `dq.scorecard` |
 | `sql/postgres-init/04-dep-staging.sql` | 19 tabel `stg.*`, fungsi refresh (idempoten), crosswalk `mdm`, `dq.run_checks()`, `ops.reconcile()`, view ekspor workbook |
 | `sql/postgres-init/05-dep-mart.sql` | Star schema: 4 fakta, 8 dimensi (SCD2 `dim_package`), role `dep_loader`, `dep_transformer`, `analyst_ro` |
-| `modules/airflow/dags/dep_risk_dag.py` | DAG harian 03:00 WIB, 10 task `hop-run`, retry 2× |
+| `modules/airflow/dags/dep_risk_dag.py` | DAG harian 03:17 WIB, 10 task `hop-run`, retry 2× |
 | `workspace/hop-project/environments/docker-local.json` | Variabel URL API (tanpa token) |
 | `workspace/python/load_sample_to_raw.py` | Memuat sampel `workspace/data/dep_sample` ke raw (untuk dev/test) |
 | `workspace/data/dep_sample/` | Sampel EV-G1-01 (337 respons API, 11 MB) |

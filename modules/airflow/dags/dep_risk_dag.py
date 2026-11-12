@@ -40,7 +40,7 @@ with DAG(
     dag_id="dep_risk",
     description="Manifests + PyPI/npm/Packagist + OSV + deps.dev + GitHub -> raw -> stg -> mdm -> dq -> mart -> semantic",
     start_date=datetime(2026, 11, 1),
-    schedule="0 20 * * *",       # 20:00 UTC = 03:00 WIB, daily (advisories change daily)
+    schedule="17 20 * * *",      # 20:17 UTC = 03:17 WIB daily; off the hour as Packagist asks
     catchup=False,
     max_active_runs=1,
     default_args={"retries": 2, "retry_delay": timedelta(minutes=5)},

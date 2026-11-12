@@ -12,25 +12,28 @@ The independent case itself still needs written instructor approval (G2 gate).
 | --- | --- | --- | --- | --- | --- |
 | SRC-01 | Application manifests | Files in the group's repositories | None | n/a | 3 manifests, 20 dependencies |
 | SRC-02 | PyPI JSON API | `GET https://pypi.org/pypi/{name}/json` | None | 0.2 s between calls | 8 calls, 0 errors |
-| SRC-02 | npm registry | `GET https://registry.npmjs.org/{name}` | None | 0.2 s | 8 calls, 0 errors |
-| SRC-02 | Packagist | `GET https://repo.packagist.org/p2/{vendor}/{package}.json` | None | 0.2 s | 4 calls, 0 errors |
+| SRC-02 | npm registry | `GET https://registry.npmjs.org/{name}` | None | **1 s** (crawler policy: 1 req/s or less) | 8 calls, 0 errors |
+| SRC-02 | Packagist | `GET https://repo.packagist.org/p2/{vendor}/{package}.json` | None; **User-Agent with mailto required** | 0.2 s; max 10 concurrent; not at XX:00 | 4 calls, 0 errors |
 | SRC-03 | OSV.dev | `POST https://api.osv.dev/v1/querybatch`, `GET /v1/vulns/{id}` | None | 0.2 s | 266 calls, 0 errors |
 | SRC-04 | deps.dev | `GET https://api.deps.dev/v3/systems/{system}/packages/{name}/versions/{version}`, `GET /v3/projects/{id}` | None | 0.2 s | 32 calls, 0 errors; no Packagist coverage |
-| SRC-05 | GitHub REST API | `GET https://api.github.com/repos/{owner}/{repo}` | Fine-grained token (optional for the sample) | 1 s; about 60 req/h without token, 5,000 req/h with token | 20 calls, 1 HTTP 404 (`substack/minimist`) |
+| SRC-05 | GitHub REST API | `GET https://api.github.com/repos/{owner}/{repo}` | Fine-grained token (optional for the sample) | 1 s; 60 req/h without token, 5,000 req/h with token; honour `retry-after` | 20 calls, 1 HTTP 404 (`substack/minimist`) |
 
-## 2. Terms and licences to record before G2 sign-off
+## 2. Terms and licences (checked 12 November 2026)
 
-The rows below are what the group must check on each provider's own pages and record in workbook sheet
-**Sources** (column Authorization_Ref). Nothing here has been confirmed yet.
+Read on the providers' own pages on 12 November 2026. Each member should open the links once and confirm;
+the Authorization_Ref column of workbook sheet **Sources** carries the same summary.
 
-| Source | What to check | Where |
-| --- | --- | --- |
-| PyPI | API usage policy, acceptable use | pypi.org documentation |
-| npm | Registry acceptable use / rate guidance | docs.npmjs.com |
-| Packagist | Metadata API usage notes | packagist.org/apidoc |
-| OSV.dev | Data licence of each contributing database (e.g. GitHub Advisory Database, PyPA advisory database) | osv.dev documentation, each database's licence file |
-| deps.dev | API terms of service | deps.dev / docs.deps.dev |
-| GitHub | API terms, rate limits, token scopes | docs.github.com (REST API, fine-grained tokens) |
+| Source | What the terms say | Consequence for this project | Reference |
+| --- | --- | --- | --- |
+| PyPI | API collection is not "scraping"; no "undue burden on our servers"; data may not be used for spam, personal data only for the purpose authorised | Allowed. Throttle kept; maintainer e-mails not staged (GOV-02) | [Acceptable Use Policy](https://policies.python.org/pypi.org/Acceptable-Use-Policy/), [Terms of Use](https://policies.python.org/pypi.org/Terms-of-Use/) |
+| npm | Public metadata may be read; automated access at "1 request per second or less", else IP/user-agent may be banned | Allowed. **npm throttle raised from 0.2 s to 1 s** | [Crawler policy](https://docs.npmjs.com/policies/crawlers), [Open-Source Terms](https://docs.npmjs.com/policies/open-source-terms) |
+| Packagist | p2 is "the preferred way"; send a User-Agent with `mailto=`; max 10 concurrent requests; avoid jobs at midnight or XX:00 | Allowed. **User-Agent `DEP_USER_AGENT` added; DAG moved to 03:17 WIB** | [API documentation](https://packagist.org/apidoc) |
+| OSV.dev | Each source keeps its own licence: GitHub Advisory Database and PyPA advisory database are CC-BY 4.0 | Allowed with **attribution** in report and dashboard ("Vulnerability data: OSV.dev, GitHub Advisory Database, PyPA advisory database, CC-BY 4.0") | [OSV data sources](https://google.github.io/osv.dev/data) |
+| deps.dev | API use subject to Google APIs Terms of Service; generated data CC-BY 4.0; caching "expressly permitted" | Allowed with attribution; storing responses in raw is permitted | [google/deps.dev](https://github.com/google/deps.dev) |
+| GitHub | 60 req/h unauthenticated, 5,000 req/h with a personal token; secondary limit 900 points/min; continuing while limited "may result in the banning of your integration" | Allowed. 1 s throttle; Hop/Airflow must stop and wait on HTTP 403/429 using `retry-after` | [REST API rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) |
+
+Open point: the OSV data sources page gives no licence for NVD-derived records. Exposure KPIs use the
+GHSA/PyPA records; if NVD-only records appear, list them in the report as "licence to confirm".
 
 ## 3. Secrets
 

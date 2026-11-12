@@ -20,7 +20,7 @@ Version 0.1 · 12 November 2026 · prepared with AI assistance (Claude), reviewe
 
 ## 2. Data flow and schedule
 
-Airflow DAG `dep_risk` runs daily at 03:00 WIB and triggers one Hop workflow per step:
+Airflow DAG `dep_risk` runs daily at 03:17 WIB and triggers one Hop workflow per step:
 
 1. `load_manifests` (SRC-01) — re-read only when the file hash changes.
 2. `ingest_registry` (SRC-02) — PyPI, npm, Packagist per package in the manifests.

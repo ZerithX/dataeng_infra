@@ -1,16 +1,74 @@
 {
   "variables": [
-    {"name":"LAB_DB_HOST","value":"postgres","description":"Docker Compose service host"},
-    {"name":"LAB_DB_PORT","value":"5432","description":"Internal PostgreSQL port"},
-    {"name":"LAB_DB_NAME","value":"labdata","description":"Demo analytics database"},
-    {"name":"LAB_DB_USER","value":"labuser","description":"Demo database username"},
-    {"name":"PYPI_BASE_URL","value":"https://pypi.org","description":"DepRisk SRC-02: PyPI JSON API /pypi/{name}/json, no key"},
-    {"name":"NPM_BASE_URL","value":"https://registry.npmjs.org","description":"DepRisk SRC-02: npm registry /{name}, no key"},
-    {"name":"PACKAGIST_BASE_URL","value":"https://repo.packagist.org","description":"DepRisk SRC-02: Packagist /p2/{vendor}/{package}.json, no key"},
-    {"name":"OSV_BASE_URL","value":"https://api.osv.dev","description":"DepRisk SRC-03: OSV /v1/querybatch (POST), /v1/vulns/{id}"},
-    {"name":"DEPSDEV_BASE_URL","value":"https://api.deps.dev","description":"DepRisk SRC-04: deps.dev /v3 versions and projects, no key"},
-    {"name":"GITHUB_API_URL","value":"https://api.github.com","description":"DepRisk SRC-05: GitHub REST /repos/{owner}/{repo}; token comes from env GITHUB_TOKEN, never stored here"},
-    {"name":"DEP_THROTTLE_SECONDS","value":"0.2","description":"DepRisk: pause between registry/OSV/deps.dev calls"},
-    {"name":"GITHUB_THROTTLE_SECONDS","value":"1","description":"DepRisk: pause between GitHub calls"}
+    {
+      "name": "LAB_DB_HOST",
+      "value": "postgres",
+      "description": "Docker Compose service host"
+    },
+    {
+      "name": "LAB_DB_PORT",
+      "value": "5432",
+      "description": "Internal PostgreSQL port"
+    },
+    {
+      "name": "LAB_DB_NAME",
+      "value": "labdata",
+      "description": "Demo analytics database"
+    },
+    {
+      "name": "LAB_DB_USER",
+      "value": "labuser",
+      "description": "Demo database username"
+    },
+    {
+      "name": "PYPI_BASE_URL",
+      "value": "https://pypi.org",
+      "description": "DepRisk SRC-02: PyPI JSON API /pypi/{name}/json, no key"
+    },
+    {
+      "name": "NPM_BASE_URL",
+      "value": "https://registry.npmjs.org",
+      "description": "DepRisk SRC-02: npm registry /{name}, no key"
+    },
+    {
+      "name": "PACKAGIST_BASE_URL",
+      "value": "https://repo.packagist.org",
+      "description": "DepRisk SRC-02: Packagist /p2/{vendor}/{package}.json, no key"
+    },
+    {
+      "name": "OSV_BASE_URL",
+      "value": "https://api.osv.dev",
+      "description": "DepRisk SRC-03: OSV /v1/querybatch (POST), /v1/vulns/{id}"
+    },
+    {
+      "name": "DEPSDEV_BASE_URL",
+      "value": "https://api.deps.dev",
+      "description": "DepRisk SRC-04: deps.dev /v3 versions and projects, no key"
+    },
+    {
+      "name": "GITHUB_API_URL",
+      "value": "https://api.github.com",
+      "description": "DepRisk SRC-05: GitHub REST /repos/{owner}/{repo}; token comes from env GITHUB_TOKEN, never stored here"
+    },
+    {
+      "name": "DEP_THROTTLE_SECONDS",
+      "value": "0.2",
+      "description": "DepRisk: pause between PyPI, OSV and deps.dev calls"
+    },
+    {
+      "name": "NPM_THROTTLE_SECONDS",
+      "value": "1",
+      "description": "DepRisk: npm crawler policy asks for 1 request per second or less"
+    },
+    {
+      "name": "DEP_USER_AGENT",
+      "value": "dep-risk-capstone/0.1 (mailto=GROUP_EMAIL_HERE)",
+      "description": "DepRisk: User-Agent on every API call; Packagist requires a contact (use a group address, not a personal one)"
+    },
+    {
+      "name": "GITHUB_THROTTLE_SECONDS",
+      "value": "1",
+      "description": "DepRisk: pause between GitHub calls"
+    }
   ]
 }

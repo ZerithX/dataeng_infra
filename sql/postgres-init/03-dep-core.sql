@@ -48,11 +48,12 @@ CREATE TABLE IF NOT EXISTS ops.source_inventory (
 );
 INSERT INTO ops.source_inventory VALUES
  ('SRC-01','Application dependency manifests', ARRAY['MANIFEST'],'Files (requirements.txt, package.json, composer.json)','Application owners (group repositories)','File read; hash-based change detection','None (own repositories)','n/a','Own data','When an application changes its dependencies'),
- ('SRC-02','Package registries (PyPI JSON API, npm registry, Packagist)', ARRAY['PYPI','NPM','PACKAGIST'],'REST API, JSON','Python Software Foundation; npm, Inc.; Packagist','Read-only GET per package','None','Polite throttle 0.2 s','To record in workbook before G2 sign-off','Continuous: new releases at any time'),
- ('SRC-03','OSV.dev vulnerability database', ARRAY['OSV'],'REST API, JSON','OSV.dev (Google open source)','POST /v1/querybatch with exact versions; GET /v1/vulns/{id}','None','Polite throttle 0.2 s','Licence per contributing database; to record','Continuous; "modified" changes daily'),
- ('SRC-04','deps.dev API (Open Source Insights)', ARRAY['DEPSDEV'],'REST API, JSON','Google','Read-only GET (versions, projects)','None','Polite throttle 0.2 s','To record in workbook before G2 sign-off','Continuous; Scorecard refreshed periodically'),
- ('SRC-05','GitHub REST API', ARRAY['GITHUB'],'REST API, JSON','GitHub','Read-only GET /repos/{owner}/{repo}','Fine-grained token (public repositories, read-only) from .env','About 60 req/h without token, 5,000 req/h with token','GitHub terms for API use; public repository data','Continuous; pushed_at changes on every push')
-ON CONFLICT (source_id) DO NOTHING;
+ ('SRC-02','Package registries (PyPI JSON API, npm registry, Packagist)', ARRAY['PYPI','NPM','PACKAGIST'],'REST API, JSON','Python Software Foundation; npm, Inc.; Packagist','Read-only GET per package; User-Agent with contact (Packagist requires it)','None','PyPI 0.2 s; npm 1 s (npm crawler policy: 1 req/s or less); Packagist max 10 concurrent, avoid XX:00','PyPI Terms of Use + Acceptable Use Policy (API collection allowed, no spam use of personal data); npm Open-Source Terms + crawler policy; Packagist apidoc (User-Agent with mailto). Checked 2026-11-12','Continuous: new releases at any time'),
+ ('SRC-03','OSV.dev vulnerability database', ARRAY['OSV'],'REST API, JSON','OSV.dev (Google open source)','POST /v1/querybatch with exact versions; GET /v1/vulns/{id}','None','Polite throttle 0.2 s','GHSA and PyPA advisory data CC-BY 4.0 (attribution in report and dashboard); NVD-derived records: see OSV data sources page. Checked 2026-11-12','Continuous; "modified" changes daily'),
+ ('SRC-04','deps.dev API (Open Source Insights)', ARRAY['DEPSDEV'],'REST API, JSON','Google','Read-only GET (versions, projects)','None','Polite throttle 0.2 s','Google APIs Terms of Service; generated data CC-BY 4.0; caching expressly permitted. Checked 2026-11-12','Continuous; Scorecard refreshed periodically'),
+ ('SRC-05','GitHub REST API', ARRAY['GITHUB'],'REST API, JSON','GitHub','Read-only GET /repos/{owner}/{repo}','Fine-grained token (public repositories, read-only) from .env','60 req/h without token, 5,000 req/h with token; secondary: 900 points/min, honour retry-after','GitHub Terms of Service (API terms); public repository data only; rate limits per docs.github.com. Checked 2026-11-12','Continuous; pushed_at changes on every push')
+ON CONFLICT (source_id) DO UPDATE SET rate_limit = EXCLUDED.rate_limit, terms_status = EXCLUDED.terms_status,
+  access_method = EXCLUDED.access_method;
 
 -- Metadata-driven ingestion: one row per endpoint the Hop pipeline calls
 CREATE TABLE IF NOT EXISTS ops.endpoint_registry (
@@ -70,14 +71,14 @@ CREATE TABLE IF NOT EXISTS ops.endpoint_registry (
 INSERT INTO ops.endpoint_registry VALUES
  ('MANIFEST','manifest','FILE','file://${PROJECT_HOME}/../data/manifests/{project}/{file}','project/file',0,'stg.manifest_dependency','sha256 of the file',true),
  ('PYPI','package','GET','${PYPI_BASE_URL}/pypi/{name}/json','name',0.2,'stg.pypi_package, stg.pypi_release_file, stg.pypi_classifier','max upload_time',true),
- ('NPM','package','GET','${NPM_BASE_URL}/{name_urlencoded}','name',0.2,'stg.npm_package, stg.npm_version_time, stg.npm_dist_tag','time.modified',true),
+ ('NPM','package','GET','${NPM_BASE_URL}/{name_urlencoded}','name',1.0,'stg.npm_package, stg.npm_version_time, stg.npm_dist_tag','time.modified',true),
  ('PACKAGIST','package','GET','${PACKAGIST_BASE_URL}/p2/{vendor}/{package}.json','vendor/package',0.2,'stg.packagist_version','max version time',true),
  ('OSV','querybatch','POST','${OSV_BASE_URL}/v1/querybatch','manifest snapshot',0.2,'stg.osv_exposure','per run (exact versions)',true),
  ('OSV','vuln','GET','${OSV_BASE_URL}/v1/vulns/{id}','vuln id',0.2,'stg.osv_vulnerability, stg.osv_alias, stg.osv_range_event','modified',true),
  ('DEPSDEV','version','GET','${DEPSDEV_BASE_URL}/v3/systems/{system}/packages/{name}/versions/{version}','system/name/version',0.2,'stg.depsdev_version, stg.depsdev_version_advisory, stg.depsdev_related_project','snapshot',true),
  ('DEPSDEV','project','GET','${DEPSDEV_BASE_URL}/v3/projects/{project_id_urlencoded}','project id',0.2,'stg.depsdev_project','scorecard.date',true),
  ('GITHUB','repo','GET','${GITHUB_API_URL}/repos/{owner}/{repo}','owner/repo',1.0,'stg.github_repo','daily snapshot',true)
-ON CONFLICT (source_system, endpoint) DO NOTHING;
+ON CONFLICT (source_system, endpoint) DO UPDATE SET min_interval_s = EXCLUDED.min_interval_s;
 
 CREATE TABLE IF NOT EXISTS ops.load_log (
   source_system    text        NOT NULL,
