@@ -1,31 +1,22 @@
-# Paket Infrastruktur Proyek Akhir Data Engineering (S1 Sistem Informasi)
+## Data Engineering Final Project
 
-**Edisi 2026 — Windows (PowerShell/Git Bash) dan Linux — Docker Compose**
+## Start
 
-Paket **infrastruktur saja**, terpisah dari Project Proposal, Final Report,
-Data & Evidence Workbook, serta rubrik dosen. Tidak perlu hasil praktikum
-pertemuan 05–14 untuk memulai. **Belum termasuk image Docker/offline mirror**:
-Docker akan menarik image/build dependencies dari internet pada eksekusi awal.
-
-## Mulai cepat
-
-1. Pasang Docker Desktop + WSL2 (Windows) atau Docker Engine + Compose Plugin (Linux).
-2. Ekstrak ZIP ke direktori biasa (hindari OneDrive/network drive dan path panjang/spasi ekstrem).
-3. Dari PowerShell:
+1. Powershell script
    ```powershell
    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\lab.ps1 init
    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\lab.ps1 up core
    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\lab.ps1 preflight
    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\lab.ps1 hop-demo
    ```
-4. Dari Git Bash atau Linux:
+1.1. Dari Git Bash atau Linux:
    ```bash
    bash scripts/lab.sh init
    bash scripts/lab.sh up core
    bash scripts/lab.sh preflight
    bash scripts/lab.sh hop-demo
    ```
-5. Buka aplikasi:
+2. Buka aplikasi:
 
    | Aplikasi | URL | Keterangan |
    | --- | --- | --- |
