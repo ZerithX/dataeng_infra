@@ -52,7 +52,7 @@ def rows():
         if os.path.basename(f) == "querybatch.json":
             body = {"queries": [{"package": {"name": d["package"], "ecosystem": d["ecosystem"]},
                                  "version": re.sub(r"^v(?=\d)", "", d["version_used"])} for d in deps]}
-            yield "OSV", "querybatch", "EV-G1-01", "https://api.osv.dev/v1/querybatch", body, p
+            yield "OSV", "querybatch", "manifest-snapshot", "https://api.osv.dev/v1/querybatch", body, p
         else:
             yield "OSV", "vuln", p["id"], None, None, p
     requested = {(d.get("repo_depsdev") or d.get("repo_registry")) for d in deps} - {"", None}

@@ -89,13 +89,18 @@ try {
       Compose @('exec','-T','-u','abc','workbench','python','/config/workspace/python/load_sample_to_raw.py','/config/workspace/data/dep_sample')
     }
     'ingest' {
-      # .\scripts\lab.ps1 ingest [SOURCE_SYSTEM, e.g. PYPI or "PYPI;NPM"] [RUN_ID]
+      # .\scripts\lab.ps1 ingest [all|registry|osv|depsdev|github | SOURCE_SYSTEM e.g. PYPI or "PYPI;NPM"] [RUN_ID]
       Ensure-Ready
-      $src = if ($PSBoundParameters.ContainsKey('Module')) { $Module } else { 'PYPI' }
+      $src = if ($PSBoundParameters.ContainsKey('Module')) { $Module } else { 'all' }
       $run = if ($RunId) { $RunId } else { 'MANUAL-' + (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ') }
       Write-Host "Ingest $src as RUN_ID=$run"
-      Compose @('exec','-T','-u','abc','workbench','hop-run','-j','capstone-local','-e','docker-local','-r','local','-f',"$Wf/wf_dep_ingest.hwf",'-p',"RUN_ID=$run,SOURCE_SYSTEM=$src")
-      Psql @('-c',"SELECT run_ref, status, message FROM ops.pipeline_runs WHERE run_ref = '$run'")
+      $hop = @('exec','-T','-u','abc','workbench','hop-run','-j','capstone-local','-e','docker-local','-r','local')
+      if ($src -in 'all','registry','osv','depsdev','github') {   # per-source workflow wf_01_api_to_raw_<name>.hwf
+        Compose ($hop + @('-f',"$Wf/wf_01_api_to_raw_$src.hwf",'-p',"RUN_ID=$run"))
+      } else {                                            # generic workflow for one or more SOURCE_SYSTEMs
+        Compose ($hop + @('-f',"$Wf/wf_01_api_to_raw.hwf",'-p',"RUN_ID=$run,SOURCE_SYSTEM=$src"))
+      }
+      Psql @('-c',"SELECT run_ref, source_system, status, message FROM ops.pipeline_runs WHERE run_ref = '$run' ORDER BY run_id")
     }
     'backup' {
       Ensure-Ready
@@ -125,7 +130,7 @@ try {
       Write-Host '  .\scripts\lab.ps1 apply-sql                re-run sql/postgres-init/*.sql (existing volume)'
       Write-Host '  .\scripts\lab.ps1 hop-setup                register Hop project capstone-local (once)'
       Write-Host '  .\scripts\lab.ps1 load-sample              load the feasibility sample into raw'
-      Write-Host '  .\scripts\lab.ps1 ingest [PYPI] [RUN_ID]   run wf_dep_ingest.hwf (API -> raw)'
+      Write-Host '  .\scripts\lab.ps1 ingest [all|registry|osv|depsdev|github|PYPI] [RUN_ID]   API -> raw (default all)'
       Write-Host '  .\scripts\lab.ps1 backup'
       Write-Host '  .\scripts\lab.ps1 destroy                  DESTRUCTIVE: removes all volumes (asks DELETE)'
     }

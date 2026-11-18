@@ -15,6 +15,8 @@
 | Hop: `password authentication failed for user "labuser"` | Hop does not read OS env vars | `HOP_OPTIONS` with `-DLAB_DB_PASSWORD` in `compose.yaml`; recreate with `lab.ps1 up core` |
 | Hop GUI run: `No database connection is defined` | GUI is in project `default`, which has no `lab-postgres` | Select project `capstone-local` (top-left dropdown); `lab.ps1 hop-setup` makes it the default |
 | Hop GUI: `Unable to write event to filename './audit/...'` | audit folder defaults to `/opt/hop/audit` (owned by root) | `HOP_AUDIT_FOLDER` in `compose.yaml`; recreate with `lab.ps1 up core` |
+| GitHub: all repos `FAILED HTTP 401` | `GITHUB_TOKEN` in `.env` is wrong/expired, or container still has old `HOP_OPTIONS` | Fix the token, then `lab.ps1 up core` (and `up orchestration`); empty token = anonymous calls (60/h) |
+| GitHub: `FAILED HTTP 403 ratelimit-remaining=0` | anonymous limit 60 requests/hour per IP | Wait (see `retry-after`/reset) or set a fine-grained token in `.env` |
 | `ops.v_ingest_request` missing / ingest fails on SQL | existing volume created before `06-dep-ingest.sql` | `lab.ps1 apply-sql` |
 | PostgreSQL password changed after first boot | Named volume retains original role password | Restore old `.env` or alter database credentials deliberately; `.env` does not rotate volume users automatically |
 | Airflow DAG not visible | Airflow init, DAG import errors | Logs `airflow`; verify mounted `modules/airflow/dags` and Airflow 3 imports |

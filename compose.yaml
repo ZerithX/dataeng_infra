@@ -47,8 +47,8 @@ services:
       PASSWORD: ${WEBTOP_PASSWORD:?Run init to generate .env}
       HOP_CONFIG_FOLDER: /config/hop-config
       HOP_AUDIT_FOLDER: /config/hop-audit      # default ./audit = /opt/hop/audit, not writable
-      # Hop does not read OS env vars as ${VARS}: pass the DB password as a Java system property
-      HOP_OPTIONS: "-Xmx2048m -DLAB_DB_PASSWORD=${POSTGRES_PASSWORD:?Run init to generate .env}"
+      # Hop does not read OS env vars as ${VARS}: pass DB password and GitHub token as Java system properties
+      HOP_OPTIONS: "-Xmx2048m -DLAB_DB_PASSWORD=${POSTGRES_PASSWORD:?Run init to generate .env} -DGITHUB_TOKEN=${GITHUB_TOKEN:-}"
       LAB_DB_HOST: postgres
       LAB_DB_PORT: "5432"
       LAB_DB_NAME: labdata
@@ -90,8 +90,8 @@ services:
       AIRFLOW_HOME: /opt/airflow
       HOP_CONFIG_FOLDER: /opt/airflow/hop-config
       HOP_AUDIT_FOLDER: /opt/airflow/hop-audit # default ./audit = /opt/hop/audit, not writable
-      # Hop does not read OS env vars as ${VARS}: pass the DB password as a Java system property
-      HOP_OPTIONS: "-Xmx2048m -DLAB_DB_PASSWORD=${POSTGRES_PASSWORD:?Run init to generate .env}"
+      # Hop does not read OS env vars as ${VARS}: pass DB password and GitHub token as Java system properties
+      HOP_OPTIONS: "-Xmx2048m -DLAB_DB_PASSWORD=${POSTGRES_PASSWORD:?Run init to generate .env} -DGITHUB_TOKEN=${GITHUB_TOKEN:-}"
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
       AIRFLOW__CORE__EXECUTOR: LocalExecutor
       AIRFLOW__API__AUTH_BACKENDS: airflow.api.auth.backend.session

@@ -28,7 +28,7 @@ PowerShell, dari folder repo (Git Bash/Linux: `bash scripts/lab.sh <perintah>` s
 .\scripts\lab.ps1 hop-setup     # sekali: daftarkan project Hop capstone-local
 .\scripts\lab.ps1 preflight     # cek container, objek DepRisk, tools Workbench
 .\scripts\lab.ps1 load-sample   # sampel EV-G1-01 -> raw (manifest + respons API)
-.\scripts\lab.ps1 ingest PYPI   # wf_dep_ingest.hwf: API PyPI -> raw.api_response
+.\scripts\lab.ps1 ingest all    # PyPI/npm/Packagist, OSV, deps.dev -> raw.api_response
 ```
 
 Opsional: `.\scripts\lab.ps1 up orchestration` (Airflow), `.\scripts\lab.ps1 up bi` (Superset).
@@ -40,7 +40,7 @@ Jika PowerShell memblokir script: `powershell.exe -NoProfile -ExecutionPolicy By
 
 1. Buka https://localhost:3001 (sertifikat self-signed: Advanced → Proceed), login `WEBTOP_USER` / `WEBTOP_PASSWORD` dari `.env`.
 2. **Applications → Development → Apache Hop GUI** (atau `hop-gui` di terminal).
-3. Pilih project `capstone-local`, environment `docker-local`; buka `workflows/wf_dep_ingest.hwf`.
+3. Pilih project `capstone-local`, environment `docker-local`; buka `workflows/wf_01_api_to_raw.hwf`.
 
 Koneksi Hop `lab-postgres` memakai variabel (`${LAB_DB_PASSWORD}` dikirim lewat `HOP_OPTIONS` di `compose.yaml`), bukan password plaintext.
 
