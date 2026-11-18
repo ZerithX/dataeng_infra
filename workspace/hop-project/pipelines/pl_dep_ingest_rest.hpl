@@ -1,0 +1,225 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<pipeline>
+  <info>
+    <name>pl_dep_ingest_rest</name>
+    <name_sync_with_filename>Y</name_sync_with_filename>
+    <description>DepRisk: call source APIs and land the responses (G3)</description>
+    <extended_description>Reads ops.v_ingest_request (manifests x ops.endpoint_registry), waits delay_ms per request (throttle from endpoint_registry.min_interval_s), calls the API with the REST client and writes status + body to ops.ingest_landing. The parent workflow wf_dep_ingest.hwf then moves valid JSON to raw.api_response with ops.publish_landing(). Requests that already succeeded in this RUN_ID are skipped, so an Airflow retry continues where it stopped. Prepared with AI assistance (Claude); reviewed and owned by the group.</extended_description>
+    <pipeline_version>0.1</pipeline_version>
+    <pipeline_type>Normal</pipeline_type>
+    <parameters>
+      <parameter>
+        <name>RUN_ID</name>
+        <default_value>MANUAL</default_value>
+        <description>Run id (Airflow run_id); written to raw.api_response.run_id</description>
+      </parameter>
+      <parameter>
+        <name>SOURCE_SYSTEM</name>
+        <default_value>PYPI</default_value>
+        <description>Source system(s), semicolon separated, e.g. PYPI or PYPI;NPM;PACKAGIST</description>
+      </parameter>
+    </parameters>
+    <capture_transform_performance>N</capture_transform_performance>
+    <transform_performance_capturing_delay>1000</transform_performance_capturing_delay>
+    <transform_performance_capturing_size_limit>100</transform_performance_capturing_size_limit>
+    <created_user>-</created_user>
+    <created_date>2026/11/18 10:00:00.000</created_date>
+    <modified_user>-</modified_user>
+    <modified_date>2026/11/18 10:00:00.000</modified_date>
+  </info>
+  <notepads>
+    <notepad>
+      <note>Base URLs and User-Agent come from environment docker-local (environments/docker-local.json).
+Add a source: extend ops.v_ingest_request (sql/postgres-init/06-dep-ingest.sql); this pipeline stays the same.
+GitHub later: add an Authorization header field (Bearer from env GITHUB_TOKEN) - never put the token in this file.</note>
+      <xloc>48</xloc>
+      <yloc>224</yloc>
+      <width>620</width>
+      <heigth>60</heigth>
+      <fontname>Sans</fontname>
+      <fontsize>10</fontsize>
+      <fontbold>N</fontbold>
+      <fontitalic>N</fontitalic>
+      <fontcolorred>14</fontcolorred>
+      <fontcolorgreen>58</fontcolorgreen>
+      <fontcolorblue>90</fontcolorblue>
+      <backgroundcolorred>201</backgroundcolorred>
+      <backgroundcolorgreen>232</backgroundcolorgreen>
+      <backgroundcolorblue>251</backgroundcolorblue>
+      <bordercolorred>14</bordercolorred>
+      <bordercolorgreen>58</bordercolorgreen>
+      <bordercolorblue>90</bordercolorblue>
+    </notepad>
+  </notepads>
+  <transform>
+    <name>Requests to fetch</name>
+    <type>TableInput</type>
+    <description>One row per API request; skips requests already done in this RUN_ID</description>
+    <distribute>Y</distribute>
+    <custom_distribution />
+    <copies>1</copies>
+    <partitioning>
+      <method>none</method>
+      <schema_name />
+    </partitioning>
+    <connection>lab-postgres</connection>
+    <execute_each_row>N</execute_each_row>
+    <limit>0</limit>
+    <sql>SELECT '${RUN_ID}' AS run_id,
+       r.source_system,
+       r.endpoint,
+       r.request_key,
+       CASE r.source_system
+         WHEN 'PYPI'      THEN '${PYPI_BASE_URL}'
+         WHEN 'NPM'       THEN '${NPM_BASE_URL}'
+         WHEN 'PACKAGIST' THEN '${PACKAGIST_BASE_URL}'
+         WHEN 'OSV'       THEN '${OSV_BASE_URL}'
+         WHEN 'DEPSDEV'   THEN '${DEPSDEV_BASE_URL}'
+         WHEN 'GITHUB'    THEN '${GITHUB_API_URL}'
+       END || r.url_path AS request_url,
+       r.delay_ms,
+       '${DEP_USER_AGENT}' AS user_agent
+FROM ops.v_ingest_request r
+WHERE r.source_system = ANY (string_to_array('${SOURCE_SYSTEM}', ';'))
+  AND NOT EXISTS (SELECT 1 FROM ops.load_log l
+                  WHERE l.source_system = r.source_system AND l.endpoint = r.endpoint
+                    AND l.request_key = r.request_key AND l.last_run_id = '${RUN_ID}'
+                    AND l.status IN ('SUCCESS', 'NOT_FOUND'))
+ORDER BY r.source_system, r.endpoint, r.request_key</sql>
+    <variables_active>Y</variables_active>
+    <attributes />
+    <GUI>
+      <xloc>96</xloc>
+      <yloc>112</yloc>
+    </GUI>
+  </transform>
+  <transform>
+    <name>Throttle</name>
+    <type>Delay</type>
+    <description>Wait delay_ms before each request (endpoint_registry.min_interval_s)</description>
+    <distribute>Y</distribute>
+    <custom_distribution />
+    <copies>1</copies>
+    <partitioning>
+      <method>none</method>
+      <schema_name />
+    </partitioning>
+    <timeout>200</timeout>
+    <timeout_field>delay_ms</timeout_field>
+    <scaletime>milliseconds</scaletime>
+    <scaletime_from_field>N</scaletime_from_field>
+    <scaletime_field />
+    <attributes />
+    <GUI>
+      <xloc>272</xloc>
+      <yloc>112</yloc>
+    </GUI>
+  </transform>
+  <transform>
+    <name>Call API</name>
+    <type>Rest</type>
+    <description>GET request_url; keeps HTTP status and body (also for 404/500)</description>
+    <distribute>Y</distribute>
+    <custom_distribution />
+    <copies>1</copies>
+    <partitioning>
+      <method>none</method>
+      <schema_name />
+    </partitioning>
+    <applicationType>JSON</applicationType>
+    <method>GET</method>
+    <url />
+    <urlInField>Y</urlInField>
+    <urlField>request_url</urlField>
+    <dynamicMethod>N</dynamicMethod>
+    <methodFieldName />
+    <bodyField />
+    <httpLogin />
+    <httpPassword />
+    <proxyHost />
+    <proxyPort />
+    <trustStoreFile />
+    <trustStorePassword />
+    <ignoreSsl>N</ignoreSsl>
+    <connectionTimeout>15000</connectionTimeout>
+    <readTimeout>60000</readTimeout>
+    <headers>
+      <header>
+        <field>user_agent</field>
+        <name>User-Agent</name>
+      </header>
+    </headers>
+    <parameters />
+    <matrixParameters />
+    <result>
+      <name>response_text</name>
+      <code>http_status</code>
+      <response_time>response_ms</response_time>
+      <response_header />
+    </result>
+    <attributes />
+    <GUI>
+      <xloc>448</xloc>
+      <yloc>112</yloc>
+    </GUI>
+  </transform>
+  <transform>
+    <name>Write landing</name>
+    <type>TableOutput</type>
+    <description>One row per response into ops.ingest_landing (committed per row)</description>
+    <distribute>Y</distribute>
+    <custom_distribution />
+    <copies>1</copies>
+    <partitioning>
+      <method>none</method>
+      <schema_name />
+    </partitioning>
+    <commit>1</commit>
+    <connection>lab-postgres</connection>
+    <fields>
+      <field><column_name>run_id</column_name><stream_name>run_id</stream_name></field>
+      <field><column_name>source_system</column_name><stream_name>source_system</stream_name></field>
+      <field><column_name>endpoint</column_name><stream_name>endpoint</stream_name></field>
+      <field><column_name>request_key</column_name><stream_name>request_key</stream_name></field>
+      <field><column_name>request_url</column_name><stream_name>request_url</stream_name></field>
+      <field><column_name>http_status</column_name><stream_name>http_status</stream_name></field>
+      <field><column_name>response_ms</column_name><stream_name>response_ms</stream_name></field>
+      <field><column_name>response_text</column_name><stream_name>response_text</stream_name></field>
+    </fields>
+    <ignore_errors>N</ignore_errors>
+    <partitioning_daily>N</partitioning_daily>
+    <partitioning_enabled>N</partitioning_enabled>
+    <partitioning_monthly>Y</partitioning_monthly>
+    <return_keys>N</return_keys>
+    <specify_fields>Y</specify_fields>
+    <schema>ops</schema>
+    <table>ingest_landing</table>
+    <tablename_in_field>N</tablename_in_field>
+    <tablename_in_table>Y</tablename_in_table>
+    <truncate>N</truncate>
+    <use_batch>N</use_batch>
+    <attributes />
+    <GUI>
+      <xloc>624</xloc>
+      <yloc>112</yloc>
+    </GUI>
+  </transform>
+  <order>
+    <hop>
+      <from>Requests to fetch</from>
+      <to>Throttle</to>
+      <enabled>Y</enabled>
+    </hop>
+    <hop>
+      <from>Throttle</from>
+      <to>Call API</to>
+      <enabled>Y</enabled>
+    </hop>
+    <hop>
+      <from>Call API</from>
+      <to>Write landing</to>
+      <enabled>Y</enabled>
+    </hop>
+  </order>
+  <attributes />
+</pipeline>
