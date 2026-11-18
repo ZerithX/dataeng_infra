@@ -76,7 +76,7 @@ Hasil yang diharapkan (sudah diuji di PostgreSQL 16 pada 12 Nov 2026):
 | Akses | `analyst_ro` ditolak di `raw` dan `mart`; `dep_loader` ditolak di `stg` |
 | Negatif DQ-VER-01 | versi palsu `flask 99.0.0` → masuk karantina CRITICAL |
 
-## 4b. Ingestion API → raw dengan Hop (G3, mulai PyPI)
+## 4b. Ingestion API → raw dengan Hop (G3)
 
 File: `workflows/wf_dep_ingest.hwf` → `pipelines/pl_dep_ingest_rest.hpl`, dengan pendukung SQL `sql/postgres-init/06-dep-ingest.sql`.
 
@@ -92,7 +92,7 @@ PowerShell, dari folder repo:
 .\scripts\lab.ps1 up core          # ambil HOP_OPTIONS baru dari compose.yaml
 .\scripts\lab.ps1 apply-sql        # volume lama: buat objek 06 (idempoten)
 .\scripts\lab.ps1 hop-setup        # sekali
-.\scripts\lab.ps1 ingest PYPI      # RUN_ID otomatis MANUAL-<waktu>; atau: ingest PYPI TEST-1
+.\scripts\lab.ps1 ingest all       # atau registry | osv | depsdev | PYPI; RUN_ID otomatis MANUAL-<waktu>
 ```
 
 Atau langsung di terminal Workbench:
@@ -112,8 +112,22 @@ Diuji 18 Nov 2026 (Hop 2.19, PostgreSQL 16):
 | Paket tidak ada | 8 `NOT_FOUND` (HTTP 404), workflow tetap sukses |
 | Body bukan JSON / HTTP 5xx | `FAILED` di `ops.load_log`, workflow gagal → Airflow retry |
 
-Menambah sumber (NPM, Packagist, …): tambah cabang `UNION ALL` di `ops.v_ingest_request`; pipeline tidak perlu diubah.
-OSV `querybatch` (POST) dan GitHub (token) butuh tambahan: body field / header Authorization.
+Workflow per sumber (dipanggil DAG `dep_risk`):
+
+| Workflow | Isi | Uji live 18 Nov 2026 (`LIVE-1`) |
+| --- | --- | --- |
+| `wf_dep_ingest_registry.hwf` | Generik, `SOURCE_SYSTEM=PYPI;NPM;PACKAGIST` (npm 1 s) | 20 request: 12 baru, 8 sama |
+| `wf_dep_ingest_osv.hwf` | `pl_dep_ingest_osv_querybatch.hpl` (POST, 20 query) → publish → generik GET `/v1/vulns/{id}` hanya untuk advisory yang `modified`-nya lebih baru dari raw | querybatch 20/20; 8 advisory berubah diambil |
+| `wf_dep_ingest_depsdev.hwf` | Generik 2×: versi (+project yang sudah dikenal), lalu project baru dari `SOURCE_REPO` | 32 request (16 versi + 16 project) |
+| `wf_dep_ingest_github.hwf` | `pl_dep_ingest_github.hpl`: 22 kandidat repo (registry + deps.dev, keduanya bila berbeda, ADR-04); token opsional dari `.env` | `GH-1` tanpa token: 21 baru, 1 `NOT_FOUND` (`substack/minimist`); token palsu → 401, token tidak tersimpan di DB |
+| `wf_dep_ingest_all.hwf` | registry → osv → depsdev → github (untuk demo/manual) | `LIVE-3`: semua 0 baru (idempoten) |
+
+Gangguan jaringan sementara ke `api.osv.dev` (connect timeout) sudah teruji: jalur *Publish partial → Abort*, lalu run ulang dengan RUN_ID sama melanjutkan. Data live lolos `stg.refresh_all()` dan `dq.run_checks()` (0 CRITICAL).
+
+Menambah sumber GET: cabang baru di `ops.v_ingest_request`; pipeline tidak berubah. GitHub sengaja hanya lewat `pl_dep_ingest_github.hpl` (satu-satunya yang boleh mengirim token).
+Token: `.env` `GITHUB_TOKEN` → `HOP_OPTIONS -DGITHUB_TOKEN` → Hop *Get variables*; tidak lewat PostgreSQL, tidak ditulis ke landing/raw. 403/429 tercatat `FAILED` dengan `ratelimit-remaining`/`retry-after`.
+Crosswalk setelah GitHub: `node-fetch` = RESOLVED_BY_GITHUB, `minimist` = CONFLICT (deps.dev menunjuk `substack/minimist` yang 404; registry `minimistjs/minimist` terkonfirmasi).
+Belum: `wf_dep_manifest` (baca file manifest asli).
 
 ## 5. Checklist bukti G2
 

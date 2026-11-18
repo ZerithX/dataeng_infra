@@ -31,7 +31,7 @@
     <notepad>
       <note>Base URLs and User-Agent come from environment docker-local (environments/docker-local.json).
 Add a source: extend ops.v_ingest_request (sql/postgres-init/06-dep-ingest.sql); this pipeline stays the same.
-GitHub later: add an Authorization header field (Bearer from env GITHUB_TOKEN) - never put the token in this file.</note>
+GitHub is excluded here on purpose: it runs in pl_dep_ingest_github.hpl, the only pipeline that may send the token.</note>
       <xloc>48</xloc>
       <yloc>224</yloc>
       <width>620</width>
@@ -75,12 +75,12 @@ GitHub later: add an Authorization header field (Bearer from env GITHUB_TOKEN) -
          WHEN 'PACKAGIST' THEN '${PACKAGIST_BASE_URL}'
          WHEN 'OSV'       THEN '${OSV_BASE_URL}'
          WHEN 'DEPSDEV'   THEN '${DEPSDEV_BASE_URL}'
-         WHEN 'GITHUB'    THEN '${GITHUB_API_URL}'
        END || r.url_path AS request_url,
        r.delay_ms,
        '${DEP_USER_AGENT}' AS user_agent
 FROM ops.v_ingest_request r
 WHERE r.source_system = ANY (string_to_array('${SOURCE_SYSTEM}', ';'))
+  AND r.source_system &lt;&gt; 'GITHUB'   -- GitHub only via pl_dep_ingest_github.hpl (token header)
   AND NOT EXISTS (SELECT 1 FROM ops.load_log l
                   WHERE l.source_system = r.source_system AND l.endpoint = r.endpoint
                     AND l.request_key = r.request_key AND l.last_run_id = '${RUN_ID}'

@@ -32,28 +32,126 @@ CREATE TABLE IF NOT EXISTS ops.ingest_landing (
   fetched_at     timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS ix_ingest_landing_run ON ops.ingest_landing (run_id, source_system);
+-- POST requests (OSV querybatch): the body is kept so raw.request_body shows exactly what was asked
+ALTER TABLE ops.ingest_landing ADD COLUMN IF NOT EXISTS request_body text;
+-- Response headers (GitHub: x-ratelimit-remaining, retry-after); never request headers (token)
+ALTER TABLE ops.ingest_landing ADD COLUMN IF NOT EXISTS response_headers text;
 
--- Requests the ingestion should make. URL path comes from ops.endpoint_registry.url_template
--- with the ${..._BASE_URL} prefix removed; Hop adds the base URL from the environment.
--- Add NPM / PACKAGIST / DEPSDEV / GITHUB as extra UNION ALL branches in "req".
-CREATE OR REPLACE VIEW ops.v_ingest_request AS
-WITH dep AS (
-  SELECT DISTINCT m.payload->>'ecosystem' AS ecosystem, d.key AS name
+-- Fill {placeholders} of an endpoint_registry.url_template from a JSON object
+CREATE OR REPLACE FUNCTION ops.fill_template(tmpl text, p jsonb) RETURNS text LANGUAGE plpgsql IMMUTABLE AS $$
+DECLARE k text; v text;
+BEGIN
+  FOR k, v IN SELECT * FROM jsonb_each_text(p) LOOP
+    tmpl := replace(tmpl, '{' || k || '}', v);
+  END LOOP;
+  RETURN tmpl;
+END $$;
+
+-- Percent-encode one path segment (npm scopes '@a/b', deps.dev project ids 'github.com/a/b')
+CREATE OR REPLACE FUNCTION ops.url_segment(t text) RETURNS text LANGUAGE sql IMMUTABLE AS
+$$ SELECT replace(replace(replace(t, '%', '%25'), '/', '%2F'), '@', '%40') $$;
+
+-- Requests the GET ingestion should make, one row per API call.
+-- URL path = ops.endpoint_registry.url_template without its ${..._BASE_URL} prefix (Hop adds it).
+-- pl_dep_ingest_rest.hpl reads every source except GITHUB; GITHUB rows are read only by
+-- pl_dep_ingest_github.hpl, the one pipeline allowed to send the token header.
+-- OSV querybatch is a POST: pl_dep_ingest_osv_querybatch.hpl.
+DROP VIEW IF EXISTS ops.v_ingest_request;
+CREATE VIEW ops.v_ingest_request AS
+WITH dep AS (            -- every dependency in the latest manifests
+  SELECT DISTINCT m.payload->>'ecosystem' AS ecosystem, d.key AS name,
+         regexp_replace(d.value, '^v(?=\d)', '') AS version
   FROM raw.v_api_response_latest m
   CROSS JOIN LATERAL jsonb_each_text(m.payload->'dependencies') d
   WHERE m.source_system = 'MANIFEST'
 ), req AS (
-  SELECT DISTINCT 'PYPI'::text AS source_system, 'package'::text AS endpoint,
-         stg.norm_pypi(name) AS request_key,            -- PEP 503: Flask_Login -> flask-login
-         stg.norm_pypi(name) AS name_in_url
+  -- SRC-02 PyPI: PEP 503 name (Flask_Login -> flask-login)
+  SELECT 'PYPI' AS source_system, 'package' AS endpoint, stg.norm_pypi(name) AS request_key,
+         jsonb_build_object('name', stg.norm_pypi(name)) AS p
   FROM dep WHERE ecosystem = 'PyPI'
+  UNION
+  -- SRC-02 npm: scoped names are encoded (@types/node -> @types%2Fnode)
+  SELECT 'NPM', 'package', lower(name), jsonb_build_object('name_urlencoded', ops.url_segment(lower(name)))
+  FROM dep WHERE ecosystem = 'npm'
+  UNION
+  -- SRC-02 Packagist: vendor/package
+  SELECT 'PACKAGIST', 'package', lower(name),
+         jsonb_build_object('vendor', split_part(lower(name), '/', 1), 'package', split_part(lower(name), '/', 2))
+  FROM dep WHERE ecosystem = 'Packagist'
+  UNION
+  -- SRC-04 deps.dev version (no Packagist coverage): key system/name/version, as in the sample
+  SELECT 'DEPSDEV', 'version', lower(s.sys) || '/' || s.nm || '/' || d.version,
+         jsonb_build_object('system', lower(s.sys), 'name', ops.url_segment(s.nm), 'version', d.version)
+  FROM dep d
+  CROSS JOIN LATERAL (SELECT CASE d.ecosystem WHEN 'PyPI' THEN 'PYPI' WHEN 'npm' THEN 'NPM' END AS sys,
+                             CASE d.ecosystem WHEN 'PyPI' THEN stg.norm_pypi(d.name) ELSE lower(d.name) END AS nm) s
+  WHERE s.sys IS NOT NULL
+  UNION
+  -- SRC-04 deps.dev project: source repositories named in the deps.dev versions already in raw
+  SELECT 'DEPSDEV', 'project', rp#>>'{projectKey,id}',
+         jsonb_build_object('project_id_urlencoded', ops.url_segment(rp#>>'{projectKey,id}'))
+  FROM raw.v_api_response_latest r
+  CROSS JOIN LATERAL jsonb_array_elements(COALESCE(r.payload->'relatedProjects', '[]')) rp
+  WHERE r.source_system = 'DEPSDEV' AND r.endpoint = 'version' AND rp->>'relationType' = 'SOURCE_REPO'
+  UNION
+  -- SRC-03 OSV details: ids returned by the latest querybatch whose "modified" is newer than
+  -- the copy already in raw (watermark), so unchanged advisories are not fetched again
+  SELECT 'OSV', 'vuln', v->>'id', jsonb_build_object('id', v->>'id')
+  FROM raw.v_api_response_latest q
+  CROSS JOIN LATERAL jsonb_array_elements(COALESCE(q.payload->'results', '[]')) res
+  CROSS JOIN LATERAL jsonb_array_elements(COALESCE(res->'vulns', '[]')) v
+  WHERE q.source_system = 'OSV' AND q.endpoint = 'querybatch'
+    AND q.fetched_at = (SELECT max(fetched_at) FROM raw.api_response WHERE source_system = 'OSV' AND endpoint = 'querybatch')
+    AND NOT EXISTS (SELECT 1 FROM raw.v_api_response_latest o
+                    WHERE o.source_system = 'OSV' AND o.endpoint = 'vuln' AND o.request_key = v->>'id'
+                      AND (o.payload->>'modified')::timestamptz >= (v->>'modified')::timestamptz)
+  UNION
+  -- SRC-05 GitHub: every candidate repository (ADR-04). Registry URL and deps.dev SOURCE_REPO are
+  -- both requested when they differ, so the crosswalk can label RESOLVED_BY_GITHUB / CONFLICT.
+  SELECT 'GITHUB', 'repo', g.repo, jsonb_build_object('owner', split_part(g.repo, '/', 1), 'repo', split_part(g.repo, '/', 2))
+  FROM (
+    SELECT (SELECT stg.norm_repo(u)                                    -- PyPI: same rule as stg.refresh_pypi
+              FROM (SELECT value AS u FROM jsonb_each_text(COALESCE(r.payload#>'{info,project_urls}', '{}'))
+                    UNION ALL SELECT r.payload#>>'{info,home_page}') x
+             WHERE stg.norm_repo(u) IS NOT NULL LIMIT 1) AS repo
+    FROM raw.v_api_response_latest r WHERE r.source_system = 'PYPI'
+    UNION
+    SELECT stg.norm_repo(COALESCE(r.payload#>>'{repository,url}',      -- npm: same rule as stg.refresh_npm
+                                  CASE jsonb_typeof(r.payload->'repository') WHEN 'string' THEN r.payload->>'repository' END))
+    FROM raw.v_api_response_latest r WHERE r.source_system = 'NPM'
+    UNION
+    SELECT stg.norm_repo(v#>>'{source,url}')                           -- Packagist: source URL of the versions
+    FROM raw.v_api_response_latest r
+    CROSS JOIN LATERAL jsonb_each(r.payload->'packages') pk
+    CROSS JOIN LATERAL jsonb_array_elements(pk.value) v
+    WHERE r.source_system = 'PACKAGIST'
+    UNION
+    SELECT stg.norm_repo('https://' || (rp#>>'{projectKey,id}'))      -- deps.dev SOURCE_REPO
+    FROM raw.v_api_response_latest r
+    CROSS JOIN LATERAL jsonb_array_elements(COALESCE(r.payload->'relatedProjects', '[]')) rp
+    WHERE r.source_system = 'DEPSDEV' AND r.endpoint = 'version' AND rp->>'relationType' = 'SOURCE_REPO'
+  ) g
+  WHERE g.repo ~ '^[a-z0-9_.-]+/[a-z0-9_.-]+$'
 )
 SELECT r.source_system, r.endpoint, r.request_key,
-       replace(regexp_replace(e.url_template, '^\$\{[A-Z_]+\}', ''), '{name}', r.name_in_url) AS url_path,
+       ops.fill_template(regexp_replace(e.url_template, '^\$\{[A-Z_]+\}', ''), r.p) AS url_path,
        ceil(e.min_interval_s * 1000)::int AS delay_ms
 FROM req r
 JOIN ops.endpoint_registry e USING (source_system, endpoint)
 WHERE e.active;
+
+-- Body of the OSV querybatch POST: every manifest dependency with its exact version.
+-- Results come back in the same order as "queries" (stg.refresh_osv relies on it), so the order is fixed.
+CREATE OR REPLACE VIEW ops.v_osv_querybatch_body AS
+SELECT jsonb_build_object('queries', COALESCE(jsonb_agg(
+         jsonb_build_object('package', jsonb_build_object('name', name, 'ecosystem', ecosystem), 'version', version)
+         ORDER BY ecosystem, name), '[]'::jsonb)) AS body,
+       count(*) AS queries
+FROM (SELECT DISTINCT m.payload->>'ecosystem' AS ecosystem, d.key AS name,
+             regexp_replace(d.value, '^v(?=\d)', '') AS version
+      FROM raw.v_api_response_latest m
+      CROSS JOIN LATERAL jsonb_each_text(m.payload->'dependencies') d
+      WHERE m.source_system = 'MANIFEST') x;
 
 -- NULL instead of an error when an API returns something that is not JSON (HTML error page, etc.)
 CREATE OR REPLACE FUNCTION ops.try_jsonb(t text) RETURNS jsonb LANGUAGE plpgsql IMMUTABLE AS $$
@@ -83,9 +181,10 @@ BEGIN
   -- raw is append-only; an identical payload (same SHA-256) is not stored twice
   CREATE TEMP TABLE _ins ON COMMIT DROP AS
   WITH ins AS (
-    INSERT INTO raw.api_response (run_id, source_system, endpoint, request_key, request_url,
+    INSERT INTO raw.api_response (run_id, source_system, endpoint, request_key, request_url, request_body,
                                   http_status, fetched_at, payload, payload_sha256)
-    SELECT run_id, source_system, endpoint, request_key, request_url, http_status, fetched_at, payload, sha
+    SELECT run_id, source_system, endpoint, request_key, request_url, ops.try_jsonb(request_body),
+           http_status, fetched_at, payload, sha
     FROM _land WHERE status = 'SUCCESS'
     ON CONFLICT (source_system, endpoint, request_key, payload_sha256) DO NOTHING
     RETURNING response_id, source_system, endpoint, request_key
@@ -98,7 +197,10 @@ BEGIN
          CASE WHEN l.status = 'SUCCESS' AND i.response_id IS NULL THEN 'unchanged payload'
               WHEN l.status = 'SUCCESS' THEN 'new payload'
               WHEN l.http_status = 200 THEN 'HTTP 200 but body is not JSON'
-              ELSE 'HTTP ' || COALESCE(l.http_status::text, 'no response') END
+              ELSE 'HTTP ' || COALESCE(l.http_status::text, 'no response')
+                   -- GitHub 403/429: keep the rate-limit facts so the retry can be judged
+                   || COALESCE(' ratelimit-remaining=' || substring(l.response_headers FROM '(?i)x-ratelimit-remaining[^0-9]{1,8}([0-9]+)'), '')
+                   || COALESCE(' retry-after=' || substring(l.response_headers FROM '(?i)retry-after[^0-9]{1,8}([0-9]+)'), '') END
   FROM _land l
   LEFT JOIN _ins i USING (source_system, endpoint, request_key)
   ON CONFLICT (source_system, endpoint, request_key) DO UPDATE SET

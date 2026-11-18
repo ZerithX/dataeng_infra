@@ -28,7 +28,7 @@ PowerShell, dari folder repo (Git Bash/Linux: `bash scripts/lab.sh <perintah>` s
 .\scripts\lab.ps1 hop-setup     # sekali: daftarkan project Hop capstone-local
 .\scripts\lab.ps1 preflight     # cek container, objek DepRisk, tools Workbench
 .\scripts\lab.ps1 load-sample   # sampel EV-G1-01 -> raw (manifest + respons API)
-.\scripts\lab.ps1 ingest PYPI   # wf_dep_ingest.hwf: API PyPI -> raw.api_response
+.\scripts\lab.ps1 ingest all    # PyPI/npm/Packagist, OSV, deps.dev -> raw.api_response
 ```
 
 Opsional: `.\scripts\lab.ps1 up orchestration` (Airflow), `.\scripts\lab.ps1 up bi` (Superset).

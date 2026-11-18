@@ -25,6 +25,13 @@ required = [
     'workspace/hop-project/metadata/workflow-run-configuration/local.json',
     'workspace/hop-project/workflows/wf_dep_ingest.hwf',
     'workspace/hop-project/pipelines/pl_dep_ingest_rest.hpl',
+    'workspace/hop-project/pipelines/pl_dep_ingest_osv_querybatch.hpl',
+    'workspace/hop-project/workflows/wf_dep_ingest_registry.hwf',
+    'workspace/hop-project/workflows/wf_dep_ingest_osv.hwf',
+    'workspace/hop-project/workflows/wf_dep_ingest_depsdev.hwf',
+    'workspace/hop-project/workflows/wf_dep_ingest_all.hwf',
+    'workspace/hop-project/workflows/wf_dep_ingest_github.hwf',
+    'workspace/hop-project/pipelines/pl_dep_ingest_github.hpl',
     'workspace/python/load_sample_to_raw.py',
 ]
 for rel in required:

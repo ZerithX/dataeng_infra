@@ -54,7 +54,7 @@ Retries live in Airflow only (2 retries, 5 minutes apart). The load log is writt
 - **Decision:** the canonical repository is the `full_name` GitHub returns for the registry or deps.dev URL (it follows renames); conflicts are labelled, not overwritten.
 - **Alternatives:** trust the registry URL or the deps.dev URL alone.
 - **Rationale:** sample: `bitinn/node-fetch` (deps.dev) redirects to `node-fetch/node-fetch` (registry) → `RESOLVED_BY_GITHUB`; `substack/minimist` (deps.dev) returns HTTP 404 → `CONFLICT`, quarantined by DQ-REPO-01.
-- **Consequences:** the GitHub step must request both candidate URLs when they differ (the sample requested only one).
+- **Consequences:** the GitHub step requests both candidate URLs when they differ (`ops.v_ingest_request`, since 18 Nov 2026; the EV-G1-01 sample requested only one). Live result: `node-fetch` RESOLVED_BY_GITHUB, `minimist` CONFLICT.
 
 ### ADR-05 — Ingestion in Apache Hop, Python in Airflow as fallback
 - **Decision:** ingestion workflows are built in Hop (REST client, JSON input, Delay row), driven by `ops.endpoint_registry`; transformations are SQL functions called from Hop.
