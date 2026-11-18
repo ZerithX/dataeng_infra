@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <workflow>
-  <name>wf_dep_ingest_registry</name>
+  <name>wf_01_api_to_raw_registry</name>
   <name_sync_with_filename>Y</name_sync_with_filename>
   <description>DepRisk SRC-02: PyPI, npm, Packagist -&gt; raw</description>
-  <extended_description>Runs the generic wf_dep_ingest.hwf for the three package registries (one request per manifest package, throttle per endpoint_registry: npm 1 s). Prepared with AI assistance (Claude); reviewed and owned by the group.</extended_description>
+  <extended_description>Runs the generic wf_01_api_to_raw.hwf for the three package registries (one request per manifest package, throttle per endpoint_registry: npm 1 s). Prepared with AI assistance (Claude); reviewed and owned by the group.</extended_description>
   <workflow_version>0.1</workflow_version>
   <workflow_status>0</workflow_status>
   <created_user>-</created_user>
@@ -41,7 +41,7 @@
       <description>Generic GET ingestion, sources PYPI;NPM;PACKAGIST</description>
       <type>WORKFLOW</type>
       <attributes />
-      <filename>${PROJECT_HOME}/workflows/wf_dep_ingest.hwf</filename>
+      <filename>${PROJECT_HOME}/workflows/wf_01_api_to_raw.hwf</filename>
       <params_from_previous>N</params_from_previous>
       <exec_per_row>N</exec_per_row>
       <set_logfile>N</set_logfile>

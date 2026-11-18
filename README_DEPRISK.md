@@ -78,10 +78,10 @@ Hasil yang diharapkan (sudah diuji di PostgreSQL 16 pada 12 Nov 2026):
 
 ## 4b. Ingestion API → raw dengan Hop (G3)
 
-File: `workflows/wf_dep_ingest.hwf` → `pipelines/pl_dep_ingest_rest.hpl`, dengan pendukung SQL `sql/postgres-init/06-dep-ingest.sql`.
+File: `workflows/wf_01_api_to_raw.hwf` → `pipelines/pl_01_api_to_raw_rest.hpl`, dengan pendukung SQL `sql/postgres-init/06-dep-ingest.sql`.
 
 ```
-Clear landing → pl_dep_ingest_rest (Table input ops.v_ingest_request → Delay → REST client → ops.ingest_landing)
+Clear landing → pl_01_api_to_raw_rest (Table input ops.v_ingest_request → Delay → REST client → ops.ingest_landing)
              → Publish to raw (ops.publish_landing) → Check failures (ops.assert_ingest_ok) → Success
 pipeline gagal di tengah → Publish partial → Abort   (retry Airflow melanjutkan sisa request)
 ```
@@ -99,7 +99,7 @@ Atau langsung di terminal Workbench:
 
 ```bash
 hop-run -j capstone-local -e docker-local -r local \
-  -f /config/workspace/hop-project/workflows/wf_dep_ingest.hwf -p RUN_ID=TEST-1,SOURCE_SYSTEM=PYPI
+  -f /config/workspace/hop-project/workflows/wf_01_api_to_raw.hwf -p RUN_ID=TEST-1,SOURCE_SYSTEM=PYPI
 ```
 
 Diuji 18 Nov 2026 (Hop 2.19, PostgreSQL 16):
@@ -116,18 +116,18 @@ Workflow per sumber (dipanggil DAG `dep_risk`):
 
 | Workflow | Isi | Uji live 18 Nov 2026 (`LIVE-1`) |
 | --- | --- | --- |
-| `wf_dep_ingest_registry.hwf` | Generik, `SOURCE_SYSTEM=PYPI;NPM;PACKAGIST` (npm 1 s) | 20 request: 12 baru, 8 sama |
-| `wf_dep_ingest_osv.hwf` | `pl_dep_ingest_osv_querybatch.hpl` (POST, 20 query) → publish → generik GET `/v1/vulns/{id}` hanya untuk advisory yang `modified`-nya lebih baru dari raw | querybatch 20/20; 8 advisory berubah diambil |
-| `wf_dep_ingest_depsdev.hwf` | Generik 2×: versi (+project yang sudah dikenal), lalu project baru dari `SOURCE_REPO` | 32 request (16 versi + 16 project) |
-| `wf_dep_ingest_github.hwf` | `pl_dep_ingest_github.hpl`: 22 kandidat repo (registry + deps.dev, keduanya bila berbeda, ADR-04); token opsional dari `.env` | `GH-1` tanpa token: 21 baru, 1 `NOT_FOUND` (`substack/minimist`); token palsu → 401, token tidak tersimpan di DB |
-| `wf_dep_ingest_all.hwf` | registry → osv → depsdev → github (untuk demo/manual) | `LIVE-3`: semua 0 baru (idempoten) |
+| `wf_01_api_to_raw_registry.hwf` | Generik, `SOURCE_SYSTEM=PYPI;NPM;PACKAGIST` (npm 1 s) | 20 request: 12 baru, 8 sama |
+| `wf_01_api_to_raw_osv.hwf` | `pl_01_api_to_raw_osv_querybatch.hpl` (POST, 20 query) → publish → generik GET `/v1/vulns/{id}` hanya untuk advisory yang `modified`-nya lebih baru dari raw | querybatch 20/20; 8 advisory berubah diambil |
+| `wf_01_api_to_raw_depsdev.hwf` | Generik 2×: versi (+project yang sudah dikenal), lalu project baru dari `SOURCE_REPO` | 32 request (16 versi + 16 project) |
+| `wf_01_api_to_raw_github.hwf` | `pl_01_api_to_raw_github.hpl`: 22 kandidat repo (registry + deps.dev, keduanya bila berbeda, ADR-04); token opsional dari `.env` | `GH-1` tanpa token: 21 baru, 1 `NOT_FOUND` (`substack/minimist`); token palsu → 401, token tidak tersimpan di DB |
+| `wf_01_api_to_raw_all.hwf` | registry → osv → depsdev → github (untuk demo/manual) | `LIVE-3`: semua 0 baru (idempoten) |
 
 Gangguan jaringan sementara ke `api.osv.dev` (connect timeout) sudah teruji: jalur *Publish partial → Abort*, lalu run ulang dengan RUN_ID sama melanjutkan. Data live lolos `stg.refresh_all()` dan `dq.run_checks()` (0 CRITICAL).
 
-Menambah sumber GET: cabang baru di `ops.v_ingest_request`; pipeline tidak berubah. GitHub sengaja hanya lewat `pl_dep_ingest_github.hpl` (satu-satunya yang boleh mengirim token).
+Menambah sumber GET: cabang baru di `ops.v_ingest_request`; pipeline tidak berubah. GitHub sengaja hanya lewat `pl_01_api_to_raw_github.hpl` (satu-satunya yang boleh mengirim token).
 Token: `.env` `GITHUB_TOKEN` → `HOP_OPTIONS -DGITHUB_TOKEN` → Hop *Get variables*; tidak lewat PostgreSQL, tidak ditulis ke landing/raw. 403/429 tercatat `FAILED` dengan `ratelimit-remaining`/`retry-after`.
 Crosswalk setelah GitHub: `node-fetch` = RESOLVED_BY_GITHUB, `minimist` = CONFLICT (deps.dev menunjuk `substack/minimist` yang 404; registry `minimistjs/minimist` terkonfirmasi).
-Belum: `wf_dep_manifest` (baca file manifest asli).
+Belum: `wf_01_repo_to_raw_manifest` (baca file manifest asli).
 
 ## 5. Checklist bukti G2
 
@@ -152,7 +152,7 @@ Belum: `wf_dep_manifest` (baca file manifest asli).
 2. Cek dan catat terms/lisensi tiap sumber (SOURCE_ACCESS bagian 2) di sheet Sources.
 3. Review semua baris draf di workbook; isi Rule_Owner dengan nama asli.
 4. Jalankan bagian 4 di laptop, ambil screenshot sebagai bukti.
-5. G3+: bangun workflow Hop `wf_dep_*.hwf` lainnya (`python tests/validate_package.py` menampilkan yang belum ada).
+5. G3+: bangun workflow Hop `wf_<nn>_*.hwf` lainnya (`python tests/validate_package.py` menampilkan yang belum ada).
 6. ADR-04: langkah GitHub harus meminta kedua URL kandidat jika registry dan deps.dev berbeda.
 
 ## 8. Pengungkapan AI

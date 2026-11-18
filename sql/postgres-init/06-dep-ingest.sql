@@ -1,7 +1,7 @@
 -- =====================================================================
 -- Dependency Risk Mart - 06: support objects for the Hop ingestion workflow (G3)
--- Used by workspace/hop-project/workflows/wf_dep_ingest.hwf
---        + workspace/hop-project/pipelines/pl_dep_ingest_rest.hpl
+-- Used by workspace/hop-project/workflows/wf_01_api_to_raw.hwf
+--        + workspace/hop-project/pipelines/pl_01_api_to_raw_rest.hpl
 --
 -- Flow for one run (RUN_ID from Airflow, SOURCE_SYSTEM e.g. 'PYPI' or 'PYPI;NPM'):
 --   1. ops.v_ingest_request      what to fetch (from the manifests in raw + ops.endpoint_registry)
@@ -53,9 +53,9 @@ $$ SELECT replace(replace(replace(t, '%', '%25'), '/', '%2F'), '@', '%40') $$;
 
 -- Requests the GET ingestion should make, one row per API call.
 -- URL path = ops.endpoint_registry.url_template without its ${..._BASE_URL} prefix (Hop adds it).
--- pl_dep_ingest_rest.hpl reads every source except GITHUB; GITHUB rows are read only by
--- pl_dep_ingest_github.hpl, the one pipeline allowed to send the token header.
--- OSV querybatch is a POST: pl_dep_ingest_osv_querybatch.hpl.
+-- pl_01_api_to_raw_rest.hpl reads every source except GITHUB; GITHUB rows are read only by
+-- pl_01_api_to_raw_github.hpl, the one pipeline allowed to send the token header.
+-- OSV querybatch is a POST: pl_01_api_to_raw_osv_querybatch.hpl.
 DROP VIEW IF EXISTS ops.v_ingest_request;
 CREATE VIEW ops.v_ingest_request AS
 WITH dep AS (            -- every dependency in the latest manifests
@@ -220,7 +220,7 @@ BEGIN
   FROM _land;
 
   INSERT INTO ops.pipeline_runs (pipeline_name, status, completed_at, rows_processed, message, run_ref, source_system)
-  VALUES ('wf_dep_ingest', CASE WHEN failed > 0 THEN 'PARTIAL' ELSE 'SUCCESS' END, now(), new_raw_rows,
+  VALUES ('wf_01_api_to_raw', CASE WHEN failed > 0 THEN 'PARTIAL' ELSE 'SUCCESS' END, now(), new_raw_rows,
           format('%s requests: %s new, %s unchanged, %s not found, %s failed',
                  requests, new_raw_rows, unchanged, not_found, failed),
           p_run_id, p_sources);

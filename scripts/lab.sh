@@ -95,12 +95,12 @@ case "$CMD" in
     run="${3:-MANUAL-$(date -u +%Y%m%dT%H%M%SZ)}"
     echo "Ingest $src as RUN_ID=$run"
     case "$src" in
-      all|registry|osv|depsdev|github)   # per-source workflow wf_dep_ingest_<name>.hwf
+      all|registry|osv|depsdev|github)   # per-source workflow wf_01_api_to_raw_<name>.hwf
         compose exec -T -u abc workbench hop-run -j capstone-local -e docker-local -r local \
-          -f "$WF/wf_dep_ingest_$src.hwf" -p "RUN_ID=$run" ;;
+          -f "$WF/wf_01_api_to_raw_$src.hwf" -p "RUN_ID=$run" ;;
       *)                          # generic workflow for one or more SOURCE_SYSTEMs
         compose exec -T -u abc workbench hop-run -j capstone-local -e docker-local -r local \
-          -f "$WF/wf_dep_ingest.hwf" -p "RUN_ID=$run,SOURCE_SYSTEM=$src" ;;
+          -f "$WF/wf_01_api_to_raw.hwf" -p "RUN_ID=$run,SOURCE_SYSTEM=$src" ;;
     esac
     psql_lab -c "SELECT run_ref, source_system, status, message FROM ops.pipeline_runs WHERE run_ref = '$run' ORDER BY run_id"
     ;;

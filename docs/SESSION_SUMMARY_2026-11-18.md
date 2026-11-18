@@ -47,7 +47,7 @@ Perubahan script/compose:
 manifest di raw ─► ops.v_ingest_request (daftar request dari manifest + ops.endpoint_registry)
                    │
    ┌───────────────┼──────────────────────────┬──────────────────────────┐
-pl_dep_ingest_rest.hpl            pl_dep_ingest_osv_querybatch.hpl   pl_dep_ingest_github.hpl
+pl_01_api_to_raw_rest.hpl            pl_01_api_to_raw_osv_querybatch.hpl   pl_01_api_to_raw_github.hpl
 (GET: PyPI, npm, Packagist,       (POST 1 body, 20 query)            (token opsional, 22 repo)
  OSV vuln, deps.dev ver/proj)
    └───────────────┴──────────────────────────┴──────────────────────────┘
@@ -59,12 +59,12 @@ pl_dep_ingest_rest.hpl            pl_dep_ingest_osv_querybatch.hpl   pl_dep_inge
 | File | Fungsi |
 | --- | --- |
 | `sql/postgres-init/06-dep-ingest.sql` | landing, view request, body OSV, publish, assert, helper URL |
-| `pl_dep_ingest_rest.hpl` | generik GET (6 endpoint); GitHub sengaja dikecualikan |
-| `pl_dep_ingest_osv_querybatch.hpl` | OSV POST querybatch; `request_body` ikut disimpan (staging memasangkan hasil per urutan) |
-| `pl_dep_ingest_github.hpl` | GitHub; token via *Get variables* (tidak lewat DB), cabang token/anonim, simpan response header |
-| `wf_dep_ingest.hwf` | Clear landing → pipeline → Publish → Check → Success (gagal: Publish partial → Abort) |
-| `wf_dep_ingest_registry/_osv/_depsdev/_github.hwf` | satu workflow per sumber (dipanggil DAG) |
-| `wf_dep_ingest_all.hwf` | registry → osv → depsdev → github (demo/manual) |
+| `pl_01_api_to_raw_rest.hpl` | generik GET (6 endpoint); GitHub sengaja dikecualikan |
+| `pl_01_api_to_raw_osv_querybatch.hpl` | OSV POST querybatch; `request_body` ikut disimpan (staging memasangkan hasil per urutan) |
+| `pl_01_api_to_raw_github.hpl` | GitHub; token via *Get variables* (tidak lewat DB), cabang token/anonim, simpan response header |
+| `wf_01_api_to_raw.hwf` | Clear landing → pipeline → Publish → Check → Success (gagal: Publish partial → Abort) |
+| `wf_01_api_to_raw_registry/_osv/_depsdev/_github.hwf` | satu workflow per sumber (dipanggil DAG) |
+| `wf_01_api_to_raw_all.hwf` | registry → osv → depsdev → github (demo/manual) |
 
 Kenapa hanya 3 `.hpl`: 6 endpoint GET bentuknya sama (URL dan jeda dari database), jadi satu pipeline. OSV (POST) dan GitHub (token) berbeda bentuk sehingga dipisah.
 
@@ -96,21 +96,21 @@ Sifat yang dibangun:
 
 | Tahap | Workflow Hop | Logika SQL |
 | --- | --- | --- |
-| Manifest → raw | ❌ `wf_dep_manifest` (manifest masih dari sampel) | ❌ |
+| Manifest → raw | ❌ `wf_01_repo_to_raw_manifest` (manifest masih dari sampel) | ❌ |
 | API → raw | ✅ 6 `.hwf` + 3 `.hpl` | ✅ |
-| raw → stg | ❌ `wf_dep_staging` | ✅ `stg.refresh_all()` |
-| stg → mdm | ❌ `wf_dep_crosswalk` | ✅ `mdm.refresh_*()` |
-| Data quality | ❌ `wf_dep_quality` | ✅ `dq.run_checks()` |
-| stg → mart → semantic | ❌ `wf_dep_mart` | ❌ (baru tabel di `05`) |
-| Reconcile | ❌ `wf_dep_reconcile` | ✅ `ops.reconcile()` |
+| raw → stg | ❌ `wf_02_raw_to_stg` | ✅ `stg.refresh_all()` |
+| stg → mdm | ❌ `wf_03_stg_to_mdm` | ✅ `mdm.refresh_*()` |
+| Data quality | ❌ `wf_04_dq_quality_gate` | ✅ `dq.run_checks()` |
+| stg → mart → semantic | ❌ `wf_05_stg_to_mart` | ❌ (baru tabel di `05`) |
+| Reconcile | ❌ `wf_06_reconcile` | ✅ `ops.reconcile()` |
 
 `python tests/validate_package.py` menampilkan workflow yang masih dipanggil DAG tapi belum ada.
 
 ## 7. Langkah berikutnya
 
-1. `wf_dep_staging`, `wf_dep_crosswalk`, `wf_dep_quality`, `wf_dep_reconcile` (cepat: memanggil fungsi yang ada).
-2. `wf_dep_mart`: tulis pengisian dimensi/fakta + view `semantic.*`. Opsi: `.hpl` dengan *Dimension lookup/update* untuk SCD2 `dim_package` (bagus untuk demo Hop).
-3. `wf_dep_manifest`: **putuskan aplikasi yang dianalisis** (3 aplikasi contoh vs aplikasi nyata kelompok).
+1. `wf_02_raw_to_stg`, `wf_03_stg_to_mdm`, `wf_04_dq_quality_gate`, `wf_06_reconcile` (cepat: memanggil fungsi yang ada).
+2. `wf_05_stg_to_mart`: tulis pengisian dimensi/fakta + view `semantic.*`. Opsi: `.hpl` dengan *Dimension lookup/update* untuk SCD2 `dim_package` (bagus untuk demo Hop).
+3. `wf_01_repo_to_raw_manifest`: **putuskan aplikasi yang dianalisis** (3 aplikasi contoh vs aplikasi nyata kelompok).
 4. Jalankan DAG `dep_risk` penuh di Airflow (`lab.ps1 up orchestration`).
 5. Dashboard Superset dari `semantic.*` (G7), dengan atribusi OSV/deps.dev CC-BY 4.0.
 
@@ -130,7 +130,7 @@ Keputusan terbuka:
 .\scripts\lab.ps1 ingest all    # atau registry | osv | depsdev | github | PYPI
 ```
 
-Hop GUI: https://localhost:3001 → Applications → Development → Apache Hop GUI → kiri bawah pastikan project `capstone-local` dan environment `docker-local` → buka `workflows/wf_dep_ingest_all.hwf` (Ctrl+O atau Explorer) → Run, isi `RUN_ID` baru.
+Hop GUI: https://localhost:3001 → Applications → Development → Apache Hop GUI → kiri bawah pastikan project `capstone-local` dan environment `docker-local` → buka `workflows/wf_01_api_to_raw_all.hwf` (Ctrl+O atau Explorer) → Run, isi `RUN_ID` baru.
 
 ## 9. Catatan untuk anggota tim
 

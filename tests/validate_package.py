@@ -23,15 +23,15 @@ required = [
     'workspace/hop-project/metadata/rdbms/lab-postgres.json',
     'workspace/hop-project/metadata/pipeline-run-configuration/local.json',
     'workspace/hop-project/metadata/workflow-run-configuration/local.json',
-    'workspace/hop-project/workflows/wf_dep_ingest.hwf',
-    'workspace/hop-project/pipelines/pl_dep_ingest_rest.hpl',
-    'workspace/hop-project/pipelines/pl_dep_ingest_osv_querybatch.hpl',
-    'workspace/hop-project/workflows/wf_dep_ingest_registry.hwf',
-    'workspace/hop-project/workflows/wf_dep_ingest_osv.hwf',
-    'workspace/hop-project/workflows/wf_dep_ingest_depsdev.hwf',
-    'workspace/hop-project/workflows/wf_dep_ingest_all.hwf',
-    'workspace/hop-project/workflows/wf_dep_ingest_github.hwf',
-    'workspace/hop-project/pipelines/pl_dep_ingest_github.hpl',
+    'workspace/hop-project/workflows/wf_01_api_to_raw.hwf',
+    'workspace/hop-project/pipelines/pl_01_api_to_raw_rest.hpl',
+    'workspace/hop-project/pipelines/pl_01_api_to_raw_osv_querybatch.hpl',
+    'workspace/hop-project/workflows/wf_01_api_to_raw_registry.hwf',
+    'workspace/hop-project/workflows/wf_01_api_to_raw_osv.hwf',
+    'workspace/hop-project/workflows/wf_01_api_to_raw_depsdev.hwf',
+    'workspace/hop-project/workflows/wf_01_api_to_raw_all.hwf',
+    'workspace/hop-project/workflows/wf_01_api_to_raw_github.hwf',
+    'workspace/hop-project/pipelines/pl_01_api_to_raw_github.hpl',
     'workspace/python/load_sample_to_raw.py',
 ]
 for rel in required:
@@ -61,7 +61,7 @@ for f in list(ROOT.rglob('*.hpl')) + list(ROOT.rglob('*.hwf')):
 
 # The Airflow DAG may only call Hop files that exist (missing ones are listed as TODO)
 dag = (ROOT / 'modules/airflow/dags/dep_risk_dag.py').read_text(encoding='utf-8')
-called = sorted(set(re.findall(r'"(wf_dep_\w+\.hwf)"', dag)))
+called = sorted(set(re.findall(r'"(wf_\d\d_\w+\.hwf)"', dag)))
 missing = [wf for wf in called if not (ROOT / 'workspace/hop-project/workflows' / wf).is_file()]
 
 # .env must never be committed

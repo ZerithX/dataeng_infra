@@ -95,10 +95,10 @@ try {
       $run = if ($RunId) { $RunId } else { 'MANUAL-' + (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ') }
       Write-Host "Ingest $src as RUN_ID=$run"
       $hop = @('exec','-T','-u','abc','workbench','hop-run','-j','capstone-local','-e','docker-local','-r','local')
-      if ($src -in 'all','registry','osv','depsdev','github') {   # per-source workflow wf_dep_ingest_<name>.hwf
-        Compose ($hop + @('-f',"$Wf/wf_dep_ingest_$src.hwf",'-p',"RUN_ID=$run"))
+      if ($src -in 'all','registry','osv','depsdev','github') {   # per-source workflow wf_01_api_to_raw_<name>.hwf
+        Compose ($hop + @('-f',"$Wf/wf_01_api_to_raw_$src.hwf",'-p',"RUN_ID=$run"))
       } else {                                            # generic workflow for one or more SOURCE_SYSTEMs
-        Compose ($hop + @('-f',"$Wf/wf_dep_ingest.hwf",'-p',"RUN_ID=$run,SOURCE_SYSTEM=$src"))
+        Compose ($hop + @('-f',"$Wf/wf_01_api_to_raw.hwf",'-p',"RUN_ID=$run,SOURCE_SYSTEM=$src"))
       }
       Psql @('-c',"SELECT run_ref, source_system, status, message FROM ops.pipeline_runs WHERE run_ref = '$run' ORDER BY run_id")
     }

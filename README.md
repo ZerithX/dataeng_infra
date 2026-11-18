@@ -40,7 +40,7 @@ Jika PowerShell memblokir script: `powershell.exe -NoProfile -ExecutionPolicy By
 
 1. Buka https://localhost:3001 (sertifikat self-signed: Advanced → Proceed), login `WEBTOP_USER` / `WEBTOP_PASSWORD` dari `.env`.
 2. **Applications → Development → Apache Hop GUI** (atau `hop-gui` di terminal).
-3. Pilih project `capstone-local`, environment `docker-local`; buka `workflows/wf_dep_ingest.hwf`.
+3. Pilih project `capstone-local`, environment `docker-local`; buka `workflows/wf_01_api_to_raw.hwf`.
 
 Koneksi Hop `lab-postgres` memakai variabel (`${LAB_DB_PASSWORD}` dikirim lewat `HOP_OPTIONS` di `compose.yaml`), bukan password plaintext.
 

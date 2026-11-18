@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <workflow>
-  <name>wf_dep_ingest_github</name>
+  <name>wf_01_api_to_raw</name>
   <name_sync_with_filename>Y</name_sync_with_filename>
-  <description>DepRisk SRC-05: GitHub repositories -&gt; raw (token header)</description>
-  <extended_description>Same steps as wf_dep_ingest.hwf, fixed to SOURCE_SYSTEM GITHUB and run with pl_dep_ingest_github.hpl, the only pipeline that sends the token (Hop variable GITHUB_TOKEN from .env via HOP_OPTIONS). HTTP 403/429 (rate limit) is recorded as FAILED with ratelimit-remaining/retry-after; the workflow fails and the Airflow retry fetches only the repositories still missing. 404 is NOT_FOUND (handled by DQ-REPO-01). Prepared with AI assistance (Claude); reviewed and owned by the group.</extended_description>
+  <description>DepRisk: API -> raw.api_response (G3)</description>
+  <extended_description>Generic REST ingestion driven by ops.v_ingest_request / ops.endpoint_registry. Called by Airflow DAG dep_risk with -p RUN_ID=...,SOURCE_SYSTEM=PYPI (several sources: PYPI;NPM;PACKAGIST). Steps: clear this run's landing rows, run pl_01_api_to_raw_rest.hpl, publish landing to raw + ops.load_log, fail if any request FAILED. No retries here: Airflow retries the task and the retry fetches only what did not succeed. Prepared with AI assistance (Claude); reviewed and owned by the group.</extended_description>
   <workflow_version>0.1</workflow_version>
   <workflow_status>0</workflow_status>
   <created_user>-</created_user>
@@ -15,6 +15,11 @@
       <name>RUN_ID</name>
       <default_value>MANUAL</default_value>
       <description>Run id (Airflow run_id)</description>
+    </parameter>
+    <parameter>
+      <name>SOURCE_SYSTEM</name>
+      <default_value>PYPI</default_value>
+      <description>Source system(s), semicolon separated</description>
     </parameter>
   </parameters>
   <actions>
@@ -43,7 +48,7 @@
       <attributes />
       <sql>DELETE FROM ops.ingest_landing
 WHERE run_id = '${RUN_ID}'
-  AND source_system = ANY (ARRAY['GITHUB']);</sql>
+  AND source_system = ANY (string_to_array('${SOURCE_SYSTEM}', ';'));</sql>
       <useVariableSubstitution>Y</useVariableSubstitution>
       <sqlfromfile>N</sqlfromfile>
       <sqlfilename />
@@ -55,11 +60,11 @@ WHERE run_id = '${RUN_ID}'
       <attributes_hac />
     </action>
     <action>
-      <name>pl_dep_ingest_github.hpl</name>
-      <description>Call GitHub (token if set), write ops.ingest_landing</description>
+      <name>pl_01_api_to_raw_rest.hpl</name>
+      <description>Call the APIs, write ops.ingest_landing</description>
       <type>PIPELINE</type>
       <attributes />
-      <filename>${PROJECT_HOME}/pipelines/pl_dep_ingest_github.hpl</filename>
+      <filename>${PROJECT_HOME}/pipelines/pl_01_api_to_raw_rest.hpl</filename>
       <params_from_previous>N</params_from_previous>
       <exec_per_row>N</exec_per_row>
       <clear_rows>N</clear_rows>
@@ -87,7 +92,7 @@ WHERE run_id = '${RUN_ID}'
       <description>Valid JSON -> raw.api_response; every request -> ops.load_log</description>
       <type>SQL</type>
       <attributes />
-      <sql>SELECT * FROM ops.publish_landing('${RUN_ID}', 'GITHUB');</sql>
+      <sql>SELECT * FROM ops.publish_landing('${RUN_ID}', '${SOURCE_SYSTEM}');</sql>
       <useVariableSubstitution>Y</useVariableSubstitution>
       <sqlfromfile>N</sqlfromfile>
       <sqlfilename />
@@ -103,7 +108,7 @@ WHERE run_id = '${RUN_ID}'
       <description>Raises if a request FAILED, so the workflow (and Airflow task) fails</description>
       <type>SQL</type>
       <attributes />
-      <sql>SELECT ops.assert_ingest_ok('${RUN_ID}', 'GITHUB');</sql>
+      <sql>SELECT ops.assert_ingest_ok('${RUN_ID}', '${SOURCE_SYSTEM}');</sql>
       <useVariableSubstitution>Y</useVariableSubstitution>
       <sqlfromfile>N</sqlfromfile>
       <sqlfilename />
@@ -129,7 +134,7 @@ WHERE run_id = '${RUN_ID}'
       <description>Pipeline broke midway: keep what was fetched so the retry resumes</description>
       <type>SQL</type>
       <attributes />
-      <sql>SELECT * FROM ops.publish_landing('${RUN_ID}', 'GITHUB');</sql>
+      <sql>SELECT * FROM ops.publish_landing('${RUN_ID}', '${SOURCE_SYSTEM}');</sql>
       <useVariableSubstitution>Y</useVariableSubstitution>
       <sqlfromfile>N</sqlfromfile>
       <sqlfilename />
@@ -145,7 +150,7 @@ WHERE run_id = '${RUN_ID}'
       <description>Mark the run as failed for Airflow</description>
       <type>ABORT</type>
       <attributes />
-      <message>Ingestion pipeline failed for GITHUB (${RUN_ID}); fetched rows were published, Airflow retry continues</message>
+      <message>Ingestion pipeline failed for ${SOURCE_SYSTEM} (${RUN_ID}); fetched rows were published, Airflow retry continues</message>
       <always_log_rows>N</always_log_rows>
       <parallel>N</parallel>
       <xloc>544</xloc>
@@ -163,13 +168,13 @@ WHERE run_id = '${RUN_ID}'
     </hop>
     <hop>
       <from>Clear landing</from>
-      <to>pl_dep_ingest_github.hpl</to>
+      <to>pl_01_api_to_raw_rest.hpl</to>
       <enabled>Y</enabled>
       <evaluation>Y</evaluation>
       <unconditional>N</unconditional>
     </hop>
     <hop>
-      <from>pl_dep_ingest_github.hpl</from>
+      <from>pl_01_api_to_raw_rest.hpl</from>
       <to>Publish to raw</to>
       <enabled>Y</enabled>
       <evaluation>Y</evaluation>
@@ -190,7 +195,7 @@ WHERE run_id = '${RUN_ID}'
       <unconditional>N</unconditional>
     </hop>
     <hop>
-      <from>pl_dep_ingest_github.hpl</from>
+      <from>pl_01_api_to_raw_rest.hpl</from>
       <to>Publish partial</to>
       <enabled>Y</enabled>
       <evaluation>N</evaluation>

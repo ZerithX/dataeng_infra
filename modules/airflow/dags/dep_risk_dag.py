@@ -5,14 +5,14 @@ Hop workflows (.hwf) under workspace/hop-project/workflows, which call the SQL
 functions in sql/postgres-init/04-dep-staging.sql.
 
 Workflows the group still has to build in Hop GUI (G3-G6):
-  wf_dep_manifest.hwf   read manifests (requirements.txt, package.json, composer.json) -> raw
-  wf_dep_ingest.hwf     DONE  generic GET ingestion driven by ops.v_ingest_request (param SOURCE_SYSTEM)
-  wf_dep_ingest_registry/_osv/_depsdev/_github.hwf  DONE  per-source workflows (OSV: querybatch POST, GitHub: token header)
-  wf_dep_staging.hwf    SELECT * FROM stg.refresh_all()
-  wf_dep_crosswalk.hwf  SELECT mdm.refresh_package_identity(), mdm.refresh_vuln_identity()
-  wf_dep_quality.hwf    SELECT dq.run_checks('${RUN_ID}') -> failure path if CRITICAL > 0
-  wf_dep_mart.hwf       dims (SCD2 dim_package) then facts, then semantic views
-  wf_dep_reconcile.hwf  SELECT ops.reconcile('${RUN_ID}') + freshness check -> evidence
+  wf_01_repo_to_raw_manifest.hwf   read manifests (requirements.txt, package.json, composer.json) -> raw
+  wf_01_api_to_raw.hwf     DONE  generic GET ingestion driven by ops.v_ingest_request (param SOURCE_SYSTEM)
+  wf_01_api_to_raw_registry/_osv/_depsdev/_github.hwf  DONE  per-source workflows (OSV: querybatch POST, GitHub: token header)
+  wf_02_raw_to_stg.hwf    SELECT * FROM stg.refresh_all()
+  wf_03_stg_to_mdm.hwf  SELECT mdm.refresh_package_identity(), mdm.refresh_vuln_identity()
+  wf_04_dq_quality_gate.hwf    SELECT dq.run_checks('${RUN_ID}') -> failure path if CRITICAL > 0
+  wf_05_stg_to_mart.hwf       dims (SCD2 dim_package) then facts, then semantic views
+  wf_06_reconcile.hwf  SELECT ops.reconcile('${RUN_ID}') + freshness check -> evidence
 
 Retries live HERE only (2x, 5 min apart); Hop workflows must not retry themselves.
 hop-run -p splits on commas, so list parameters use semicolons.
@@ -47,16 +47,16 @@ with DAG(
     default_args={"retries": 2, "retry_delay": timedelta(minutes=5)},
     tags=["capstone", "dependency-risk", "apache-hop"],
 ) as dag:
-    manifests = hop("load_manifests", "wf_dep_manifest.hwf")
-    registry = hop("ingest_registry", "wf_dep_ingest_registry.hwf")   # PyPI, npm, Packagist
-    osv = hop("ingest_osv", "wf_dep_ingest_osv.hwf")                  # querybatch POST + changed advisories
-    depsdev = hop("ingest_depsdev", "wf_dep_ingest_depsdev.hwf")      # versions, then their projects
-    github = hop("ingest_github", "wf_dep_ingest_github.hwf")          # token from .env (optional), 1 s throttle
-    staging = hop("raw_to_staging", "wf_dep_staging.hwf")
-    crosswalk = hop("identity_crosswalk", "wf_dep_crosswalk.hwf")
-    quality = hop("quality_gate", "wf_dep_quality.hwf")
-    mart = hop("build_mart", "wf_dep_mart.hwf")
-    reconcile = hop("reconcile_and_freshness", "wf_dep_reconcile.hwf")
+    manifests = hop("load_manifests", "wf_01_repo_to_raw_manifest.hwf")
+    registry = hop("ingest_registry", "wf_01_api_to_raw_registry.hwf")   # PyPI, npm, Packagist
+    osv = hop("ingest_osv", "wf_01_api_to_raw_osv.hwf")                  # querybatch POST + changed advisories
+    depsdev = hop("ingest_depsdev", "wf_01_api_to_raw_depsdev.hwf")      # versions, then their projects
+    github = hop("ingest_github", "wf_01_api_to_raw_github.hwf")          # token from .env (optional), 1 s throttle
+    staging = hop("raw_to_staging", "wf_02_raw_to_stg.hwf")
+    crosswalk = hop("identity_crosswalk", "wf_03_stg_to_mdm.hwf")
+    quality = hop("quality_gate", "wf_04_dq_quality_gate.hwf")
+    mart = hop("build_mart", "wf_05_stg_to_mart.hwf")
+    reconcile = hop("reconcile_and_freshness", "wf_06_reconcile.hwf")
 
     manifests >> [registry, osv]
     registry >> [depsdev, github]       # repository URLs come from the registries
