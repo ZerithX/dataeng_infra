@@ -8,7 +8,7 @@
    wsl --status
    ```
    Reboot jika diminta. Pasang Docker Desktop dari situs resmi dan pilih backend WSL2.
-2. Di Docker Desktop buka Settings > Resources; untuk OpenMetadata atau Spark
+2. Di Docker Desktop buka Settings > Resources; untuk Airflow/Superset
    siapkan resource secukupnya (lihat Service Matrix).
 3. Ekstrak paket, misalnya `C:\DE-Capstone` (hindari OneDrive/sync folder).
 4. Buka PowerShell **pada folder paket**:
@@ -23,8 +23,8 @@
    Buka `https://localhost:3001` dan `http://localhost:8978`.
 6. **PowerShell optional profile**:
    ```powershell
-   .\scripts\lab.ps1 up streaming
-   .\scripts\lab.ps1 stop streaming
+   .\scripts\lab.ps1 up orchestration
+   .\scripts\lab.ps1 stop orchestration
    ```
 7. Alternatif **Git Bash** dari folder yang sama:
    ```bash
@@ -58,20 +58,18 @@ terhapus saat ekstrak ZIP.
    bash scripts/lab.sh init
    # Opsional: sesuaikan PUID dan PGID pada .env sesuai `id -u` / `id -g`
    bash scripts/lab.sh up core
+   bash scripts/lab.sh hop-setup
    bash scripts/lab.sh preflight
-   bash scripts/lab.sh hop-demo
+   bash scripts/lab.sh load-sample
+   bash scripts/lab.sh ingest PYPI
    ```
 
 ## Host versus container address
 
 | Akses | Host | Port |
 | --- | --- | --- |
-| Dari browser Windows/Linux ke database PostgreSQL | `127.0.0.1` | `55432` |
+| Dari PC (DBeaver/psql/Python) ke PostgreSQL | `127.0.0.1` | `55432` |
 | Dari CloudBeaver/Hop container ke database PostgreSQL | `postgres` | `5432` |
-| Dari browser PC ke MySQL | `127.0.0.1` | `53306` |
-| Dari CloudBeaver/Hop container ke MySQL | `mysql` | `3306` |
-| Kafka dari host | `localhost` | `29092` |
-| Kafka dari Flink/Hop container | `kafka` | `9092` |
 
 Seluruh port host dapat diubah lewat `.env`, tetapi hostnames internal Compose
 tetap berdasarkan nama service.
@@ -79,10 +77,10 @@ tetap berdasarkan nama service.
 ## Update/rebuild
 
 ```bash
-bash scripts/lab.sh stop streaming
 # Harap backup jika data penting
 bash scripts/lab.sh backup
-docker compose pull
+docker compose pull postgres cloudbeaver
+bash scripts/lab.sh build workbench   # hanya jika Dockerfile berubah
 bash scripts/lab.sh up core
 ```
 

@@ -2,7 +2,7 @@
 
 Versi 0.1 · 12 November 2026 · disiapkan dengan bantuan AI (Claude), wajib direview kelompok.
 
-> Status: **ide alternatif**. Tim belum memutuskan antara F1 Pitwall (`../f1_pitwall_infra`) dan Dependency Risk.
+> Status: **dipilih** sebagai final project (progress sudah dipresentasikan).
 > Gate G2 tetap butuh persetujuan tertulis dosen (jangan tandai APPROVED sendiri).
 
 ## 1. Yang ditambahkan ke paket infra dosen
@@ -16,7 +16,7 @@ Versi 0.1 · 12 November 2026 · disiapkan dengan bantuan AI (Claude), wajib dir
 | `workspace/hop-project/environments/docker-local.json` | Variabel URL API (tanpa token) |
 | `workspace/python/load_sample_to_raw.py` | Memuat sampel `workspace/data/dep_sample` ke raw (untuk dev/test) |
 | `workspace/data/dep_sample/` | Sampel EV-G1-01 (337 respons API, 11 MB) |
-| `compose.yaml` | Hanya tambah `GITHUB_TOKEN: ${GITHUB_TOKEN:-}` di workbench dan airflow |
+| `compose.yaml`, `scripts/lab.*` | Dirampingkan 18 Nov 2026: hanya PostgreSQL, Workbench, CloudBeaver, Airflow, Superset; `GITHUB_TOKEN` dan `HOP_OPTIONS` di workbench dan airflow |
 | `.env.example`, `.gitignore` | `GITHUB_TOKEN=` kosong; abaikan backups/, file lock Office |
 | `docs/ARCHITECTURE_DEPRISK.md` + `architecture_deprisk.png` | EV-G2-01: layer, alur, ADR-01..05, target NFR |
 | `docs/SOURCE_ACCESS_DEPRISK.md` | EV-G2-04: akses per sumber, checklist terms, secret, role |
@@ -32,11 +32,11 @@ cd dep_risk_infra
 .\scripts\lab.ps1 up orchestration   # Airflow (G6)
 ```
 
-Script 03–05 jalan otomatis saat volume PostgreSQL pertama kali dibuat. Jika volume sudah ada, jalankan manual via CloudBeaver/psql.
+Script `sql/postgres-init/*.sql` jalan otomatis saat volume PostgreSQL pertama kali dibuat. Jika volume sudah ada: `.\scripts\lab.ps1 apply-sql` (semua script idempoten).
 
 ## 3. Profil yang dipakai
 
-`core` (PostgreSQL, Hop Workbench, CloudBeaver) dan `orchestration` (Airflow). Profil lain (Kafka, Spark, MinIO, Superset, dll.) tidak wajib; Superset opsional untuk konsumen di G7.
+`core` (PostgreSQL, Hop Workbench, CloudBeaver), `orchestration` (Airflow) dan `bi` (Superset, untuk konsumen di G7). Service paket dosen yang tidak dipakai (MySQL, Kafka, Flink, Spark, MinIO, Grafana, Keycloak, OpenMetadata) dan demo sales/LABFIK sudah dihapus pada 18 Nov 2026; masih ada di riwayat git.
 
 ## 4. Uji dengan sampel
 
@@ -76,6 +76,45 @@ Hasil yang diharapkan (sudah diuji di PostgreSQL 16 pada 12 Nov 2026):
 | Akses | `analyst_ro` ditolak di `raw` dan `mart`; `dep_loader` ditolak di `stg` |
 | Negatif DQ-VER-01 | versi palsu `flask 99.0.0` → masuk karantina CRITICAL |
 
+## 4b. Ingestion API → raw dengan Hop (G3, mulai PyPI)
+
+File: `workflows/wf_dep_ingest.hwf` → `pipelines/pl_dep_ingest_rest.hpl`, dengan pendukung SQL `sql/postgres-init/06-dep-ingest.sql`.
+
+```
+Clear landing → pl_dep_ingest_rest (Table input ops.v_ingest_request → Delay → REST client → ops.ingest_landing)
+             → Publish to raw (ops.publish_landing) → Check failures (ops.assert_ingest_ok) → Success
+pipeline gagal di tengah → Publish partial → Abort   (retry Airflow melanjutkan sisa request)
+```
+
+PowerShell, dari folder repo:
+
+```powershell
+.\scripts\lab.ps1 up core          # ambil HOP_OPTIONS baru dari compose.yaml
+.\scripts\lab.ps1 apply-sql        # volume lama: buat objek 06 (idempoten)
+.\scripts\lab.ps1 hop-setup        # sekali
+.\scripts\lab.ps1 ingest PYPI      # RUN_ID otomatis MANUAL-<waktu>; atau: ingest PYPI TEST-1
+```
+
+Atau langsung di terminal Workbench:
+
+```bash
+hop-run -j capstone-local -e docker-local -r local \
+  -f /config/workspace/hop-project/workflows/wf_dep_ingest.hwf -p RUN_ID=TEST-1,SOURCE_SYSTEM=PYPI
+```
+
+Diuji 18 Nov 2026 (Hop 2.19, PostgreSQL 16):
+
+| Uji | Hasil |
+| --- | --- |
+| Run pertama | 8 request PyPI, 8 baris baru di `raw.api_response` |
+| Run kedua (RUN_ID baru) | 0 baru, 8 unchanged (dedup SHA-256) |
+| Retry RUN_ID sama | 0 request (yang sudah SUCCESS dilewati) |
+| Paket tidak ada | 8 `NOT_FOUND` (HTTP 404), workflow tetap sukses |
+| Body bukan JSON / HTTP 5xx | `FAILED` di `ops.load_log`, workflow gagal → Airflow retry |
+
+Menambah sumber (NPM, Packagist, …): tambah cabang `UNION ALL` di `ops.v_ingest_request`; pipeline tidak perlu diubah.
+OSV `querybatch` (POST) dan GitHub (token) butuh tambahan: body field / header Authorization.
+
 ## 5. Checklist bukti G2
 
 | ID | Bukti | File | Status |
@@ -91,15 +130,15 @@ Hasil yang diharapkan (sudah diuji di PostgreSQL 16 pada 12 Nov 2026):
 - **>10 tabel/sumber:** 5 sumber, 7 sistem API, 19 tabel staging + 2 crosswalk.
 - **Referensi:** proposal memakai sumber terverifikasi (OSV, deps.dev, Cox et al. 2015 untuk libyears).
 - **Template:** workbook diisi mulai baris 7, rumus dan validasi dosen tidak diubah (recalc: 0 error).
-- **Infra dosen:** hanya ditambah, tidak ada service yang diubah selain variabel `GITHUB_TOKEN`.
+- **Infra dosen:** basis tetap paket dosen (PostgreSQL, Hop Workbench, CloudBeaver, Airflow, Superset); service dan demo yang tidak dipakai DepRisk dihapus, dicatat di bagian 3.
 
 ## 7. Sisa pekerjaan tim
 
-1. Putuskan F1 vs Dependency Risk, lalu minta persetujuan dosen.
+1. Pastikan persetujuan tertulis dosen untuk G2 tercatat; tanyakan apakah komponen streaming wajib.
 2. Cek dan catat terms/lisensi tiap sumber (SOURCE_ACCESS bagian 2) di sheet Sources.
 3. Review semua baris draf di workbook; isi Rule_Owner dengan nama asli.
 4. Jalankan bagian 4 di laptop, ambil screenshot sebagai bukti.
-5. G3+: bangun workflow Hop `wf_dep_*.hwf` (daftar di docstring DAG).
+5. G3+: bangun workflow Hop `wf_dep_*.hwf` lainnya (`python tests/validate_package.py` menampilkan yang belum ada).
 6. ADR-04: langkah GitHub harus meminta kedua URL kandidat jika registry dan deps.dev berbeda.
 
 ## 8. Pengungkapan AI

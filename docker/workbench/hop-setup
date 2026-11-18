@@ -12,5 +12,7 @@ if ! ./hop-conf.sh -el | grep -q 'docker-local'; then
     --environment-project=capstone-local --environment-purpose=Development \
     --environment-config-files="$PROJECT/environments/docker-local.json"
 fi
+# Hop GUI opens this project/environment (else it starts in 'default' without lab-postgres)
+./hop-conf.sh --default-project=capstone-local --default-environment=docker-local
 ./hop-conf.sh --project=capstone-local --export-metadata=/config/workspace/metadata-export.json || true
 echo 'Hop project capstone-local and environment docker-local registered.'

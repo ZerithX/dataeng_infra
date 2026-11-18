@@ -1,24 +1,18 @@
-# Apache Hop starter project
+# Apache Hop project `capstone-local` (Dependency Risk Mart)
 
-This example does not require any files from earlier class assignments.
+| Path | Isi |
+| --- | --- |
+| `workflows/wf_dep_ingest.hwf` | API → `raw.api_response` (parameter `RUN_ID`, `SOURCE_SYSTEM`) |
+| `pipelines/pl_dep_ingest_rest.hpl` | Table input `ops.v_ingest_request` → Delay → REST client → `ops.ingest_landing` |
+| `environments/docker-local.json` | Variabel environment: host DB, base URL API, throttle, User-Agent (tanpa password/token) |
+| `metadata/rdbms/lab-postgres.json` | Koneksi PostgreSQL; password lewat `${LAB_DB_PASSWORD}` (dikirim `HOP_OPTIONS`) |
+| `metadata/*-run-configuration/local.json` | Run configuration `local` yang dipakai `hop-run -r local` dan Airflow |
 
-1. Open Hop GUI (`hop-gui`) in the Workbench browser desktop.
-2. Register project `capstone-local`, using this directory as its home.
-3. Create an environment called `docker-local`.
-4. Create a relational database connection named **lab-postgres**:
-   - Type PostgreSQL, host `postgres`, port `5432`
-   - DB `labdata`, user `labuser`, password from `.env` (`POSTGRES_PASSWORD`)
-5. Store connection metadata in this project (and do not commit plaintext
-   passwords; use an environment variable or a secret management workflow).
-6. Open `pipelines/pl_load_sales.hpl` and review the Table Input / Table
-   Output mapping. This example **truncates** `stg.sales_orders` before loading;
-   use only on the synthetic, disposable local sample.
-7. Run `workflows/wf_load_sales.hwf` from the GUI, then verify 60 rows.
+Setup sekali: `.\scripts\lab.ps1 hop-setup` (mendaftarkan project `capstone-local` dan environment `docker-local`).
 
-If the metadata connection was not yet created, the sample pipeline will
-properly report a missing `lab-postgres` connection. The first-run exercise
-is to create this connection in Hop GUI.
+Jalankan: `.\scripts\lab.ps1 ingest PYPI`, atau di Hop GUI buka `wf_dep_ingest.hwf` → Run → isi parameter `RUN_ID`.
 
-For real capstone cases, replace the synthetic source and build incremental,
-validated, recoverable pipelines; do not query production Zabbix/OCS until
-read-only scope and data owner approval are documented.
+Workflow yang masih harus dibuat (dipanggil DAG `dep_risk`): `wf_dep_manifest`, `wf_dep_staging`,
+`wf_dep_crosswalk`, `wf_dep_quality`, `wf_dep_mart`, `wf_dep_reconcile`. Cek dengan `python tests/validate_package.py`.
+
+Aturan: jangan simpan password atau token di file `.hpl`/`.hwf`/metadata; retry hanya di Airflow, bukan di Hop.

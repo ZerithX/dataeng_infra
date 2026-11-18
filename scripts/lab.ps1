@@ -1,10 +1,13 @@
-# Windows PowerShell 5.1+ / PowerShell 7, no Git Bash or Python on host required.
+# Dependency Risk Mart lab - Windows PowerShell 5.1+ / PowerShell 7. Linux / Git Bash: scripts/lab.sh (same commands).
 param(
   [Parameter(Position=0)][string]$Command = 'help',
-  [Parameter(Position=1)][string]$Module = 'core'
+  [Parameter(Position=1)][string]$Module = 'core',
+  [Parameter(Position=2)][string]$RunId = ''
 )
 $ErrorActionPreference = 'Stop'
 $Root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$Profiles = @('--profile','orchestration','--profile','bi')
+$Wf = '/config/workspace/hop-project/workflows'
 Push-Location $Root
 try {
   function Get-Secret {
@@ -14,12 +17,12 @@ try {
     $rng.Dispose()
     return ([BitConverter]::ToString($buf)).Replace('-','').ToLowerInvariant()
   }
-  function Compose([string[]]$Parameters, [bool]$Metadata = $false) {
-    $all = @('compose','-f','compose.yaml')
-    if ($Metadata) { $all += @('-f','compose/openmetadata.yaml') }
-    $all += $Parameters
-    & docker @all
+  function Compose([string[]]$Parameters) {
+    & docker @(@('compose','-f','compose.yaml') + $Parameters)
     if ($LASTEXITCODE -ne 0) { throw "docker compose failed ($LASTEXITCODE): $($Parameters -join ' ')" }
+  }
+  function Psql([string[]]$Parameters) {
+    Compose (@('exec','-T','postgres','psql','-v','ON_ERROR_STOP=1','-U','labuser','-d','labdata') + $Parameters)
   }
   function Ensure-Ready {
     if (-not (Test-Path .env)) { throw 'Missing .env; run .\scripts\lab.ps1 init' }
@@ -28,77 +31,71 @@ try {
   }
   function Get-Services([string]$mod) {
     switch ($mod) {
-      'core' {@('postgres','mysql','workbench','cloudbeaver')}
-      {$_ -in 'orchestration','m08'} {@('airflow')}
-      {$_ -in 'streaming','m09'} {@('kafka','flink-jobmanager','flink-taskmanager')}
-      {$_ -in 'lakehouse','m10'} {@('spark')}
-      'objectstore' {@('minio')}
-      {$_ -in 'observability','m13'} {@('grafana')}
-      {$_ -in 'bi','m14'} {@('superset')}
-      'identity' {@('keycloak')}
-      {$_ -in 'metadata','m11'} {@('openmetadata-server')}
-      default { throw "Unknown module $mod" }
+      'core'          { @('postgres','workbench','cloudbeaver') }
+      'orchestration' { @('airflow') }
+      'bi'            { @('superset') }
+      default { throw "Unknown module $mod (use core, orchestration or bi)" }
     }
   }
   switch ($Command.ToLowerInvariant()) {
     'init' {
       if (Test-Path .env) { throw 'Refusing to overwrite existing .env' }
-      $lines = Get-Content -LiteralPath .env.example
-      $new = foreach ($line in $lines) {
-        if ($line -match '^([^#][^=]*)=__GENERATE__$') { "$($Matches[1])=$(Get-Secret)" }
-        else { $line }
+      $new = foreach ($line in (Get-Content -LiteralPath .env.example)) {
+        if ($line -match '^([^#][^=]*)=__GENERATE__$') { "$($Matches[1])=$(Get-Secret)" } else { $line }
       }
-      [System.IO.File]::WriteAllLines((Join-Path $Root '.env'), [string[]]$new,
-        (New-Object System.Text.UTF8Encoding($false)))
-      Write-Host 'Created .env with generated local-only passwords.'
+      [System.IO.File]::WriteAllLines((Join-Path $Root '.env'), [string[]]$new, (New-Object System.Text.UTF8Encoding($false)))
+      Write-Host 'Created .env with generated local-only passwords. Do not commit or publish it.'
     }
     {$_ -in 'up','start'} {
+      # No --build: an image is built only when it does not exist yet. Use 'build' to rebuild.
       Ensure-Ready
-      $core = Get-Services 'core'
-      if ($Module -eq 'core') { Compose (@('up','-d','--build')+$core) }
-      else {
-        Compose (@('up','-d')+$core)
-        if ($Module -in @('metadata','m11')) {
-          Compose @('--profile','metadata','up','-d','openmetadata-server') $true
-        } else {
-          $profile = switch ($Module) {
-            m08 {'orchestration'} m09 {'streaming'} m10 {'lakehouse'}
-            m13 {'observability'} m14 {'bi'} default {$Module}
-          }
-          Compose (@('--profile',$profile,'up','-d','--build')+(Get-Services $Module))
-        }
-      }
+      Compose (@('up','-d') + (Get-Services 'core'))
+      if ($Module -ne 'core') { Compose (@('--profile',$Module,'up','-d') + (Get-Services $Module)) }
     }
-    'stop' {
+    'build' {
       Ensure-Ready
-      if ($Module -in @('metadata','m11')) { Compose @('--profile','metadata','stop','openmetadata-server','openmetadata-search','openmetadata-db') $true }
-      else { Compose (@('stop')+(Get-Services $Module)) }
+      if ($Module -eq 'core') { Compose @('build','workbench') } else { Compose ($Profiles + @('build',$Module)) }
     }
-    {$_ -in 'ps','status'} {
-      Ensure-Ready
-      Compose @('ps','-a')
-      if ($Module -eq 'metadata') { Compose @('--profile','metadata','ps','-a') $true }
-    }
+    'stop'  { Ensure-Ready; Compose ($Profiles + @('stop') + (Get-Services $Module)) }
+    {$_ -in 'ps','status'} { Ensure-Ready; Compose ($Profiles + @('ps','-a')) }
     'preflight' {
       Ensure-Ready
+      Write-Host '--- Containers ---'
       Compose @('ps')
-      Compose @('exec','-T','postgres','psql','-U','labuser','-d','labdata','-Atc','SELECT COUNT(*) FROM raw.sales_orders;')
-      Compose @('exec','-T','mysql','sh','-lc','MYSQL_PWD="$MYSQL_PASSWORD" mysql -u "$MYSQL_USER" -D "$MYSQL_DATABASE" -N -e "SELECT COUNT(*) FROM demo_orders;"')
-      Compose @('exec','-T','workbench','bash','-lc','python --version && java -version && codium --version | head -n 1 && test -f /opt/hop/hop-gui.sh')
-      Write-Host 'Desktop https://localhost:3001 (self-signed); CloudBeaver http://localhost:8978'
+      Write-Host '--- DepRisk objects (expected: endpoints 9, raw rows >= 0) ---'
+      Psql @('-Atc',"SELECT 'endpoints ' || count(*) FROM ops.endpoint_registry; SELECT 'raw rows  ' || count(*) FROM raw.api_response; SELECT 'ingest view ' || CASE WHEN to_regclass('ops.v_ingest_request') IS NULL THEN 'MISSING: run apply-sql' ELSE 'ok' END;")
+      Write-Host '--- Workbench tools ---'
+      Compose @('exec','-T','workbench','bash','-lc','python --version && java -version 2>&1 | head -n 1 && test -f /opt/hop/hop-gui.sh && echo "Apache Hop: present"')
+      Write-Host 'Workbench https://localhost:3001 (self-signed), CloudBeaver http://localhost:8978'
     }
-    'hop-setup' { Ensure-Ready; Compose @('exec','-T','-u','abc','workbench','/usr/local/bin/hop-setup') }
-    'hop-demo' {
+    'apply-sql' {
+      # Re-run every init script (all idempotent): needed when the PostgreSQL volume already existed.
+      Ensure-Ready
+      foreach ($f in (Get-ChildItem sql/postgres-init/*.sql | Sort-Object Name)) {
+        Write-Host "== $($f.Name)"
+        Psql @('-q','-f',"/docker-entrypoint-initdb.d/$($f.Name)")
+      }
+    }
+    'hop-setup'   {
       Ensure-Ready
       Compose @('exec','-T','-u','abc','workbench','/usr/local/bin/hop-setup')
-      Compose @('exec','-T','-u','abc','workbench','bash','-lc','cd /opt/hop && ./hop-run.sh -j capstone-local -e docker-local -r local -f /config/workspace/hop-project/workflows/wf_load_sales.hwf')
-      Compose @('exec','-T','postgres','psql','-U','labuser','-d','labdata','-Atc','SELECT COUNT(*) FROM stg.sales_orders;')
+      # also in docker/workbench/hop-setup; repeated here so older images get it without a rebuild
+      Compose @('exec','-T','-u','abc','workbench','bash','-lc','cd /opt/hop && ./hop-conf.sh --default-project=capstone-local --default-environment=docker-local >/dev/null')
+      Write-Host 'Hop GUI default: project capstone-local, environment docker-local'
     }
-    'seed' { Ensure-Ready; Compose @('exec','-T','postgres','psql','-U','labuser','-d','labdata','-f','/docker-entrypoint-initdb.d/02-demo.sql') }
-    'reset-demo' {
+    'load-sample' {
+      # Feasibility sample (EV-G1-01) -> raw.api_response, for development and tests
       Ensure-Ready
-      Compose @('exec','-T','postgres','psql','-U','labuser','-d','labdata','-c','TRUNCATE stg.sales_orders, mart.daily_sales;')
-      Compose @('exec','-T','postgres','psql','-U','labuser','-d','labdata','-f','/docker-entrypoint-initdb.d/02-demo.sql')
+      Compose @('exec','-T','-u','abc','workbench','python','/config/workspace/python/load_sample_to_raw.py','/config/workspace/data/dep_sample')
+    }
+    'ingest' {
+      # .\scripts\lab.ps1 ingest [SOURCE_SYSTEM, e.g. PYPI or "PYPI;NPM"] [RUN_ID]
+      Ensure-Ready
+      $src = if ($PSBoundParameters.ContainsKey('Module')) { $Module } else { 'PYPI' }
+      $run = if ($RunId) { $RunId } else { 'MANUAL-' + (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ') }
+      Write-Host "Ingest $src as RUN_ID=$run"
+      Compose @('exec','-T','-u','abc','workbench','hop-run','-j','capstone-local','-e','docker-local','-r','local','-f',"$Wf/wf_dep_ingest.hwf",'-p',"RUN_ID=$run,SOURCE_SYSTEM=$src")
+      Psql @('-c',"SELECT run_ref, status, message FROM ops.pipeline_runs WHERE run_ref = '$run'")
     }
     'backup' {
       Ensure-Ready
@@ -109,26 +106,28 @@ try {
       [System.IO.File]::WriteAllLines($file, [string[]]$lines, (New-Object System.Text.UTF8Encoding($false)))
       Write-Host "Saved $file"
     }
-    'logs' { Ensure-Ready; Compose @('logs','--tail=120',$Module) }
-    'shell' { Ensure-Ready; Compose @('exec','-u','abc','workbench','bash') }
-    'config' {
-      Ensure-Ready
-      if ($Module -eq 'metadata') { Compose @('--profile','metadata','config','--quiet') $true }
-      else { Compose @('config','--quiet') }
-    }
+    'logs'   { Ensure-Ready; Compose ($Profiles + @('logs','--tail=120',$Module)) }
+    'shell'  { Ensure-Ready; Compose @('exec','-u','abc','workbench','bash') }
+    'config' { Ensure-Ready; Compose ($Profiles + @('config','--quiet')); Write-Host 'compose.yaml OK' }
     'destroy' {
       Ensure-Ready
       $confirm = Read-Host 'Type DELETE to remove containers and ALL named volumes'
       if ($confirm -ne 'DELETE') { throw 'Cancelled' }
-      Compose @('--profile','metadata','down','--volumes','--remove-orphans') $true
+      Compose ($Profiles + @('down','--volumes','--remove-orphans'))
     }
     default {
-      Write-Host 'Data Engineering Capstone Lab - Windows PowerShell'
-      Write-Host '.\scripts\lab.ps1 init'
-      Write-Host '.\scripts\lab.ps1 up core'
-      Write-Host '.\scripts\lab.ps1 up orchestration|streaming|lakehouse|metadata|observability|bi|identity|objectstore'
-      Write-Host '.\scripts\lab.ps1 preflight / hop-setup / hop-demo / status / backup / reset-demo'
-      Write-Host '.\scripts\lab.ps1 stop streaming / logs <service> / destroy'
+      Write-Host 'Dependency Risk Mart lab - Windows PowerShell'
+      Write-Host '  .\scripts\lab.ps1 init                     create .env with random passwords'
+      Write-Host '  .\scripts\lab.ps1 up [core|orchestration|bi]   start (builds an image only if missing)'
+      Write-Host '  .\scripts\lab.ps1 build [workbench|airflow|superset]   rebuild an image on purpose'
+      Write-Host '  .\scripts\lab.ps1 stop [core|orchestration|bi]'
+      Write-Host '  .\scripts\lab.ps1 status / preflight / logs <service> / shell / config'
+      Write-Host '  .\scripts\lab.ps1 apply-sql                re-run sql/postgres-init/*.sql (existing volume)'
+      Write-Host '  .\scripts\lab.ps1 hop-setup                register Hop project capstone-local (once)'
+      Write-Host '  .\scripts\lab.ps1 load-sample              load the feasibility sample into raw'
+      Write-Host '  .\scripts\lab.ps1 ingest [PYPI] [RUN_ID]   run wf_dep_ingest.hwf (API -> raw)'
+      Write-Host '  .\scripts\lab.ps1 backup'
+      Write-Host '  .\scripts\lab.ps1 destroy                  DESTRUCTIVE: removes all volumes (asks DELETE)'
     }
   }
 } finally { Pop-Location }

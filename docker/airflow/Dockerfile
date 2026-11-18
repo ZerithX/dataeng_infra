@@ -13,6 +13,6 @@ RUN curl -fL --retry 4 \
     && unzip -q /tmp/hop.zip -d /opt \
     && chmod -R a+rX /opt/hop \
     && rm -f /tmp/hop.zip
-COPY docker/airflow/bootstrap.sh /usr/local/bin/bootstrap-airflow.sh
+COPY bootstrap.sh /usr/local/bin/bootstrap-airflow.sh
 RUN chmod 755 /usr/local/bin/bootstrap-airflow.sh
 USER airflow

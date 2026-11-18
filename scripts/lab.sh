@@ -1,106 +1,102 @@
 #!/usr/bin/env bash
+# Dependency Risk Mart lab - Linux / Git Bash. Windows PowerShell: scripts/lab.ps1 (same commands).
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
+# Git Bash on Windows rewrites /container/paths into C:/Program Files/Git/...; keep them as typed.
+export MSYS_NO_PATHCONV=1
 CMD="${1:-help}"
 ARG="${2:-core}"
-CORE=(postgres mysql workbench cloudbeaver)
+CORE=(postgres workbench cloudbeaver)
+WF=/config/workspace/hop-project/workflows
+
 secret() { od -An -N24 -tx1 /dev/urandom | tr -d ' \n'; }
-init_env() {
-  if [[ -f .env ]]; then echo 'Refusing to overwrite existing .env' >&2; exit 1; fi
-  while IFS= read -r line || [[ -n "$line" ]]; do
-    if [[ "$line" == *=__GENERATE__ ]]; then
-      printf '%s=%s\n' "${line%%=*}" "$(secret)"
-    else
-      printf '%s\n' "$line"
-    fi
-  done < .env.example > .env
-  echo 'Created .env with generated lab-only secrets. Do not commit or publish it.'
-}
 compose() { docker compose -f compose.yaml "$@"; }
-compose_om() { docker compose -f compose.yaml -f compose/openmetadata.yaml "$@"; }
+psql_lab() { compose exec -T postgres psql -v ON_ERROR_STOP=1 -U labuser -d labdata "$@"; }
 check_ready() {
   if [[ ! -f .env ]]; then echo 'Missing .env: run init' >&2; exit 1; fi
   if ! docker info >/dev/null 2>&1; then echo 'Docker Engine is not running' >&2; exit 1; fi
 }
-service_list() {
+services() {
   case "$1" in
     core) echo "${CORE[*]}" ;;
-    orchestration|m08) echo airflow ;;
-    streaming|m09) echo 'kafka flink-jobmanager flink-taskmanager' ;;
-    lakehouse|m10) echo spark ;;
-    objectstore) echo minio ;;
-    observability|m13) echo grafana ;;
-    bi|m14) echo superset ;;
-    identity) echo keycloak ;;
-    metadata|m11) echo 'openmetadata-db openmetadata-search openmetadata-migrate openmetadata-server' ;;
-    *) echo "Unknown module: $1" >&2; exit 2 ;;
+    orchestration) echo airflow ;;
+    bi) echo superset ;;
+    *) echo "Unknown module: $1 (use core, orchestration or bi)" >&2; exit 2 ;;
   esac
 }
+
 case "$CMD" in
-  init) init_env ;;
+  init)
+    if [[ -f .env ]]; then echo 'Refusing to overwrite existing .env' >&2; exit 1; fi
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      if [[ "$line" == *=__GENERATE__ ]]; then printf '%s=%s\n' "${line%%=*}" "$(secret)"
+      else printf '%s\n' "$line"; fi
+    done < .env.example > .env
+    echo 'Created .env with generated lab-only secrets. Do not commit or publish it.'
+    ;;
   up|start)
+    # No --build: an image is built only when it does not exist yet. Use `build` to rebuild.
     check_ready
-    if [[ "$ARG" == core ]]; then
-      compose up -d --build "${CORE[@]}"
-    elif [[ "$ARG" == metadata || "$ARG" == m11 ]]; then
-      compose up -d "${CORE[@]}"
-      compose_om --profile metadata up -d openmetadata-server
-    else
-      compose up -d "${CORE[@]}"
-      read -r -a targets <<< "$(service_list "$ARG")"
-      case "$ARG" in
-        m08) profile=orchestration;; m09) profile=streaming;; m10) profile=lakehouse;;
-        m13) profile=observability;; m14) profile=bi;; *) profile="$ARG";;
-      esac
-      compose --profile "$profile" up -d --build "${targets[@]}"
+    compose up -d "${CORE[@]}"
+    if [[ "$ARG" != core ]]; then
+      read -r -a targets <<< "$(services "$ARG")"
+      compose --profile "$ARG" up -d "${targets[@]}"
     fi
+    ;;
+  build)
+    check_ready
+    if [[ "$ARG" == core ]]; then compose build workbench
+    else compose --profile orchestration --profile bi build "$ARG"; fi
     ;;
   stop)
     check_ready
-    if [[ "$ARG" == core ]]; then
-      echo 'Stop optional modules before core; then run: docker compose stop postgres mysql workbench cloudbeaver'
-      compose stop "${CORE[@]}"
-    elif [[ "$ARG" == metadata || "$ARG" == m11 ]]; then
-      compose_om --profile metadata stop openmetadata-server openmetadata-search openmetadata-db
-    else
-      read -r -a targets <<< "$(service_list "$ARG")"
-      compose stop "${targets[@]}"
-    fi
+    read -r -a targets <<< "$(services "$ARG")"
+    compose --profile orchestration --profile bi stop "${targets[@]}"
     ;;
-  status|ps) check_ready; compose ps -a; if [[ "${ARG:-}" == metadata ]]; then compose_om --profile metadata ps -a; fi ;;
+  status|ps) check_ready; compose --profile orchestration --profile bi ps -a ;;
   preflight)
     check_ready
-    echo '--- Container state ---'
+    echo '--- Containers ---'
     compose ps
-    echo '--- PostgreSQL test (expected 60) ---'
-    compose exec -T postgres psql -U labuser -d labdata -Atc 'SELECT COUNT(*) FROM raw.sales_orders;'
-    echo '--- MySQL test (expected 3) ---'
-    compose exec -T mysql sh -lc 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -u "$MYSQL_USER" -D "$MYSQL_DATABASE" -N -e "SELECT COUNT(*) FROM demo_orders;"'
+    echo '--- DepRisk objects (expected: endpoints 9, raw rows >= 0) ---'
+    psql_lab -Atc "SELECT 'endpoints ' || count(*) FROM ops.endpoint_registry;
+                   SELECT 'raw rows  ' || count(*) FROM raw.api_response;
+                   SELECT 'ingest view ' || CASE WHEN to_regclass('ops.v_ingest_request') IS NULL
+                          THEN 'MISSING: run apply-sql' ELSE 'ok' END;"
     echo '--- Workbench tools ---'
-    compose exec -T workbench bash -lc 'python --version && java -version && codium --version | head -n 1 && test -f /opt/hop/hop-gui.sh && echo "Apache Hop files: present"'
-    if command -v curl >/dev/null 2>&1; then
-      echo '--- Web UIs ---'
-      for url in "https://127.0.0.1:$(grep '^WORKBENCH_PORT=' .env | cut -d= -f2)" "http://127.0.0.1:$(grep '^CLOUDBEAVER_PORT=' .env | cut -d= -f2)"; do
-        curl -k -sS -o /dev/null --max-time 10 -w '%{http_code} %{url_effective}\n' "$url" || true
-      done
-    fi
-    echo 'Open Workbench HTTPS (self-signed) and CloudBeaver HTTP in your own browser.'
+    compose exec -T workbench bash -lc 'python --version && java -version 2>&1 | head -n 1 && test -f /opt/hop/hop-gui.sh && echo "Apache Hop: present"'
+    echo 'Workbench https://localhost:3001 (self-signed), CloudBeaver http://localhost:8978'
+    ;;
+  apply-sql)
+    # Re-run every init script (all idempotent): needed when the PostgreSQL volume already existed.
+    check_ready
+    for f in sql/postgres-init/*.sql; do
+      echo "== $(basename "$f")"
+      psql_lab -q -f "/docker-entrypoint-initdb.d/$(basename "$f")"
+    done
     ;;
   hop-setup)
     check_ready
     compose exec -T -u abc workbench /usr/local/bin/hop-setup
+    # also in docker/workbench/hop-setup; repeated here so older images get it without a rebuild
+    compose exec -T -u abc workbench bash -lc 'cd /opt/hop && ./hop-conf.sh --default-project=capstone-local --default-environment=docker-local >/dev/null'
+    echo 'Hop GUI default: project capstone-local, environment docker-local'
     ;;
-  hop-demo)
+  load-sample)
+    # Feasibility sample (EV-G1-01) -> raw.api_response, for development and tests
     check_ready
-    compose exec -T -u abc workbench /usr/local/bin/hop-setup
-    compose exec -T -u abc workbench bash -lc \
-      'cd /opt/hop && ./hop-run.sh -j capstone-local -e docker-local -r local -f /config/workspace/hop-project/workflows/wf_load_sales.hwf'
-    compose exec -T postgres psql -U labuser -d labdata -Atc 'SELECT COUNT(*) FROM stg.sales_orders;'
+    compose exec -T -u abc workbench python /config/workspace/python/load_sample_to_raw.py /config/workspace/data/dep_sample
     ;;
-  seed)
+  ingest)
+    # lab.sh ingest [SOURCE_SYSTEM, e.g. PYPI or "PYPI;NPM"] [RUN_ID]
     check_ready
-    compose exec -T postgres psql -U labuser -d labdata -f /docker-entrypoint-initdb.d/02-demo.sql
+    src="${2:-PYPI}"
+    run="${3:-MANUAL-$(date -u +%Y%m%dT%H%M%SZ)}"
+    echo "Ingest $src as RUN_ID=$run"
+    compose exec -T -u abc workbench hop-run -j capstone-local -e docker-local -r local \
+      -f "$WF/wf_dep_ingest.hwf" -p "RUN_ID=$run,SOURCE_SYSTEM=$src"
+    psql_lab -c "SELECT run_ref, status, message FROM ops.pipeline_runs WHERE run_ref = '$run'"
     ;;
   backup)
     check_ready
@@ -109,42 +105,30 @@ case "$CMD" in
     compose exec -T postgres pg_dump -U labuser -d labdata --no-owner --no-privileges > "backups/labdata_${stamp}.sql"
     echo "Saved backups/labdata_${stamp}.sql"
     ;;
-  reset-demo)
-    check_ready
-    echo 'Resetting only the synthetic sales staging/warehouse, not volumes or capstone project files.'
-    compose exec -T postgres psql -U labuser -d labdata -c 'TRUNCATE stg.sales_orders, mart.daily_sales;'
-    compose exec -T postgres psql -U labuser -d labdata -f /docker-entrypoint-initdb.d/02-demo.sql
-    ;;
-  logs)
-    check_ready
-    compose logs --tail=120 "${ARG}" ;;
-  shell)
-    check_ready
-    compose exec -u abc workbench bash ;;
-  config)
-    check_ready
-    if [[ "$ARG" == metadata ]]; then compose_om --profile metadata config --quiet; else compose config --quiet; fi
-    ;;
+  logs) check_ready; compose --profile orchestration --profile bi logs --tail=120 "$ARG" ;;
+  shell) check_ready; compose exec -u abc workbench bash ;;
+  config) check_ready; compose --profile orchestration --profile bi config --quiet && echo 'compose.yaml OK' ;;
   destroy)
     check_ready
     read -r -p 'Type DELETE to remove containers AND ALL PERSISTENT NAMED VOLUMES: ' confirm
     [[ "$confirm" == DELETE ]] || { echo 'Cancelled'; exit 1; }
-    compose_om --profile metadata down --volumes --remove-orphans
+    compose --profile orchestration --profile bi down --volumes --remove-orphans
     ;;
   help|-h|--help)
     cat <<'EOF'
-Data Engineering Capstone Lab - Linux / Git Bash
-  ./scripts/lab.sh init
-  ./scripts/lab.sh up core
-  ./scripts/lab.sh up orchestration|streaming|lakehouse|metadata|observability|bi|identity|objectstore
-  ./scripts/lab.sh preflight
-  ./scripts/lab.sh hop-setup / hop-demo
-  ./scripts/lab.sh status / status metadata
-  ./scripts/lab.sh stop streaming
-  ./scripts/lab.sh backup / seed / reset-demo / shell / logs <service>
-  ./scripts/lab.sh config / config metadata
-  ./scripts/lab.sh destroy     (DESTRUCTIVE, prompts confirmation)
+Dependency Risk Mart lab - Linux / Git Bash
+  bash scripts/lab.sh init                    create .env with random passwords
+  bash scripts/lab.sh up [core|orchestration|bi]   start (builds an image only if missing)
+  bash scripts/lab.sh build [workbench|airflow|superset]   rebuild an image on purpose
+  bash scripts/lab.sh stop [core|orchestration|bi]
+  bash scripts/lab.sh status / preflight / logs <service> / shell / config
+  bash scripts/lab.sh apply-sql               re-run sql/postgres-init/*.sql (existing volume)
+  bash scripts/lab.sh hop-setup               register Hop project capstone-local (once)
+  bash scripts/lab.sh load-sample             load the feasibility sample into raw
+  bash scripts/lab.sh ingest [PYPI] [RUN_ID]  run wf_dep_ingest.hwf (API -> raw)
+  bash scripts/lab.sh backup
+  bash scripts/lab.sh destroy                 DESTRUCTIVE: removes all volumes (asks DELETE)
 EOF
     ;;
-  *) echo "Unknown command $CMD" >&2; exit 2 ;;
+  *) echo "Unknown command $CMD (see: bash scripts/lab.sh help)" >&2; exit 2 ;;
 esac

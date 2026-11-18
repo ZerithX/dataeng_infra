@@ -28,12 +28,12 @@ RUN curl -fL --retry 4 \
 # Isolated Python environment for coursework; no system pip modification.
 RUN python3 -m venv --system-site-packages /opt/de-python \
     && /opt/de-python/bin/pip install --no-cache-dir \
-       'psycopg[binary]>=3.2,<4' 'pymysql>=1.1,<2' 'requests>=2.32,<3' 'sqlalchemy>=2.0,<3' \
+       'psycopg[binary]>=3.2,<4' 'requests>=2.32,<3' 'sqlalchemy>=2.0,<3' \
     && chmod -R a+rX /opt/de-python /opt/hop
-COPY docker/workbench/hop-setup /usr/local/bin/hop-setup
-COPY docker/workbench/hop-gui /usr/local/bin/hop-gui
-COPY docker/workbench/hop-run /usr/local/bin/hop-run
-COPY docker/workbench/hop.desktop /usr/share/applications/apache-hop.desktop
+COPY hop-setup /usr/local/bin/hop-setup
+COPY hop-gui /usr/local/bin/hop-gui
+COPY hop-run /usr/local/bin/hop-run
+COPY hop.desktop /usr/share/applications/apache-hop.desktop
 RUN chmod +x /usr/local/bin/hop-gui /usr/local/bin/hop-run /usr/local/bin/hop-setup
 ENV PATH="/opt/de-python/bin:${PATH}"
 ENV HOP_HOME=/opt/hop

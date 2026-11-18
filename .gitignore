@@ -5,8 +5,6 @@
 workspace/evidence/**
 !workspace/evidence/.gitkeep
 workspace/.venv/
-warehouse/**
-!warehouse/.gitkeep
 *.pyc
 *.log
 backups/
@@ -14,3 +12,4 @@ backups/
 .~lock.*
 Thumbs.db
 desktop.ini
+workspace/metadata-export.json
