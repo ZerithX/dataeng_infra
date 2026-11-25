@@ -15,7 +15,6 @@ Prepared with AI assistance (Claude); reviewed and owned by the group.
 import os, re, sys
 from collections import defaultdict
 from datetime import datetime
-import psycopg
 
 TOLERANCE = {"KPI-01": 0, "KPI-03": 0.05, "KPI-06": 0}
 RANK = {"CRITICAL": 4, "HIGH": 3, "MODERATE": 2, "MEDIUM": 2, "LOW": 1}
@@ -32,6 +31,8 @@ def ts(s):
 
 
 def connect():
+    import psycopg
+
     return psycopg.connect(host=os.environ.get("LAB_DB_HOST", "postgres"), port=os.environ.get("LAB_DB_PORT", "5432"),
                            dbname=os.environ.get("LAB_DB_NAME", "labdata"), user=os.environ.get("LAB_DB_USER", "labuser"),
                            password=os.environ["LAB_DB_PASSWORD"])
@@ -84,6 +85,34 @@ def registry_dates(cur):
     return rel, newest
 
 
+def verify_observed(expected, rows):
+    """Compare the complete application/KPI matrix, including missing and duplicate rows."""
+    required = {(app, kpi) for app, values in expected.items() for kpi in values}
+    if not required:
+        print("FAIL: no applications to verify in the raw manifests")
+        return 1
+    bad, seen = 0, set()
+    print(f"{'KPI':8}{'application':28}{'snapshot':12}{'expected':>10}{'observed':>10}{'delta':>8}  result")
+    for kpi, app, day, value in rows:
+        if kpi not in TOLERANCE:
+            continue
+        pair = (app, kpi)
+        if pair not in required or pair in seen:
+            print(f"FAIL: {'DUPLICATE' if pair in seen else 'UNEXPECTED'} {app} {kpi}")
+            bad += 1
+            continue
+        seen.add(pair)
+        e, o = expected[app][kpi], None if value is None else float(value)
+        delta = None if e is None or o is None else o - e
+        ok = e is None and o is None if delta is None else abs(delta) <= TOLERANCE[kpi]
+        bad += not ok
+        print(f"{kpi:8}{app:28}{day!s:12}{str(e):>10}{str(o):>10}{str(None if delta is None else round(delta, 2)):>8}  {'PASS' if ok else 'FAIL'}")
+    for app, kpi in sorted(required - seen):
+        print(f"FAIL: MISSING {app} {kpi}")
+        bad += 1
+    return bad
+
+
 def main():
     with connect() as con, con.cursor() as cur:
         apps = {}
@@ -109,7 +138,7 @@ def main():
         rel, newest = registry_dates(cur)
         expected = {}
         for app, deps in apps.items():
-            unique, p1, years = set(), 0, 0.0
+            unique, p1, years, dated = set(), 0, 0.0, 0
             for dep in deps:
                 groups = {merge.find(i) for i in exposed[dep] - withdrawn}
                 unique |= groups
@@ -117,22 +146,12 @@ def main():
                 k, v = dep
                 if v in rel[k] and newest[k] in rel[k]:
                     years += max(0.0, (rel[k][newest[k]] - rel[k][v]).total_seconds() / 86400 / 365.25)
-            expected[app] = {"KPI-01": len(unique), "KPI-03": round(years, 2), "KPI-06": p1}
+                    dated += 1
+            expected[app] = {"KPI-01": len(unique), "KPI-03": round(years, 2) if dated else None, "KPI-06": p1}
 
         cur.execute("SELECT kpi_id, application, snapshot_date, value FROM semantic.v_kpi k WHERE snapshot_date ="
                     " (SELECT max(snapshot_date) FROM semantic.v_kpi x WHERE x.application = k.application) ORDER BY 1, 2")
-        bad, seen = 0, 0
-        print(f"{'KPI':8}{'application':28}{'snapshot':12}{'expected':>10}{'observed':>10}{'delta':>8}  result")
-        for kpi, app, day, value in cur.fetchall():
-            if kpi not in TOLERANCE or app not in expected:
-                continue
-            e, o = expected[app][kpi], float(value)
-            ok = abs(o - e) <= TOLERANCE[kpi]
-            bad += not ok; seen += 1
-            print(f"{kpi:8}{app:28}{day!s:12}{e:>10}{o:>10g}{o - e:>8.2f}  {'PASS' if ok else 'FAIL'}")
-        if not seen:
-            sys.exit("no KPI rows to compare: run wf_05 first")
-        sys.exit(1 if bad else 0)
+        sys.exit(1 if verify_observed(expected, cur.fetchall()) else 0)
 
 
 if __name__ == "__main__":

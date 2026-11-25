@@ -27,6 +27,8 @@ HOP = (
     "-f /opt/lab/workspace/hop-project/workflows/{wf} "
     "-p RUN_ID={{{{ run_id }}}}{extra}"
 )
+# DagRun start_date is UTC and stays fixed across task retries; Jakarta is UTC+7.
+SNAPSHOT = ",SNAPSHOT_DATE={{ (dag_run.start_date + macros.timedelta(hours=7)).strftime('%Y-%m-%d') }}"
 
 
 def hop(task_id, wf, extra="", timeout_min=60):
@@ -55,8 +57,8 @@ with DAG(
     staging = hop("raw_to_staging", "wf_02_raw_to_stg.hwf")
     crosswalk = hop("identity_crosswalk", "wf_03_stg_to_mdm.hwf")
     quality = hop("quality_gate", "wf_04_dq_quality_gate.hwf")
-    mart = hop("build_mart", "wf_05_stg_to_mart.hwf")
-    reconcile = hop("reconcile_and_freshness", "wf_06_reconcile.hwf")
+    mart = hop("build_mart", "wf_05_stg_to_mart.hwf", extra=SNAPSHOT)
+    reconcile = hop("reconcile_and_freshness", "wf_06_reconcile.hwf", extra=SNAPSHOT)
 
     manifests >> [registry, osv]
     registry >> [depsdev, github]       # repository URLs come from the registries

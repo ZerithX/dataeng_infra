@@ -138,16 +138,29 @@ Belum: `wf_01_repo_to_raw_manifest` (baca file manifest asli).
 | `wf_06_reconcile.hwf` | REC sumber ↔ sumber → REC-ROW-01/REC-SUM-01 (stg ↔ mart) → freshness → gagal bila ada selisih mart yang tidak dijelaskan |
 
 ```bash
+run="DEMO-$(date -u +%Y%m%dT%H%M%SZ)"
 for w in wf_02_raw_to_stg wf_03_stg_to_mdm wf_04_dq_quality_gate wf_05_stg_to_mart wf_06_reconcile; do
   hop-run -j capstone-local -e docker-local -r local \
-    -f /config/workspace/hop-project/workflows/$w.hwf -p RUN_ID=DEMO-1 || break
+    -f /config/workspace/hop-project/workflows/$w.hwf -p RUN_ID="$run" || break
 done
 python /config/workspace/python/verify_kpis.py     # KPI-01/03/06 dihitung ulang dari raw JSON
 ```
 
-`SNAPSHOT_DATE=YYYY-MM-DD` opsional (kosong = hari ini). Tanggal lampau dibangun dari staging saat ini, bukan histori asli.
+`SNAPSHOT_DATE=YYYY-MM-DD` opsional. Saat kosong, tanggal dipilih sekali pada awal run dan disimpan di
+`ops.snapshot_context`; retry dan `wf_06` dengan `RUN_ID` sama memakai tanggal yang sama, termasuk setelah
+tengah malam. Tanggal eksplisit yang berbeda untuk run lama ditolak: gunakan `RUN_ID` baru untuk snapshot baru.
+Airflow memasok tanggal WIB dari waktu mulai DagRun yang tetap sepanjang retry.
+Tanggal lampau dibangun dari staging saat ini, bukan histori asli. Perubahan SCD2 berlaku pada tanggal
+observasi run (`observed_on`), sedangkan fact memilih versi package yang berlaku pada tanggal snapshot.
+Backfill tidak menulis atribut terkini kembali ke versi dimensi historis.
+Tanggal rilis yang belum diketahui tetap `NULL` pada libyears/patch lag; coverage libyears mencatatnya.
 Jejak: `ops.pipeline_runs` (status per workflow), `ops.step_log` (baris masuk/keluar/ditolak, durasi, versi data per langkah), `ops.freshness_log`.
-Uji otomatis di database sementara: `bash tests/run_mart_tests.sh` (hasil: `docs/evidence/EV-G5-01_mart_tests.txt`).
+Uji regresi lokal tanpa Docker:
+`python -B -m unittest discover -s tests -p 'test_*.py'` dan `bash tests/test_mart_test_helpers.sh`.
+Uji integrasi: `bash tests/run_mart_tests.sh` membuat database unik sementara dan menghapusnya saat selesai/gagal.
+Test memeriksa exit status, kelengkapan pasangan aplikasi–KPI, NULL tanggal, duplikasi rilis, urutan prerelease,
+tanggal run, dan backfill setelah perubahan SCD2. Bukti run perbaikan PR #3:
+`docs/evidence/EV-G5-03_pr3_regressions.txt`; EV-G5-01/02 adalah bukti run sebelumnya.
 
 ## 5. Checklist bukti G2
 

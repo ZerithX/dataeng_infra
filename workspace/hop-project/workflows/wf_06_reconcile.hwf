@@ -19,7 +19,7 @@
     <parameter>
       <name>SNAPSHOT_DATE</name>
       <default_value></default_value>
-      <description>Snapshot date YYYY-MM-DD; empty = today (Asia/Jakarta). A past date is rebuilt from current staging.</description>
+      <description>Snapshot date YYYY-MM-DD; empty reuses the date pinned by wf_05 for this RUN_ID, even on a retry after midnight.</description>
     </parameter>
   </parameters>
   <actions>
@@ -46,7 +46,7 @@
       <description>Open the run in ops.pipeline_runs</description>
       <type>SQL</type>
       <attributes />
-      <sql>SELECT ops.run_start('${RUN_ID}', 'wf_06_reconcile');</sql>
+      <sql>SELECT ops.run_start('${RUN_ID}', 'wf_06_reconcile'), mart.resolve_snapshot('${RUN_ID}', '${SNAPSHOT_DATE}');</sql>
       <useVariableSubstitution>Y</useVariableSubstitution>
       <sqlfromfile>N</sqlfromfile>
       <sqlfilename />
@@ -78,7 +78,7 @@
       <description>REC-ROW-01, REC-SUM-01</description>
       <type>SQL</type>
       <attributes />
-      <sql>SELECT ops.reconcile_mart('${RUN_ID}', mart.snapshot_date('${SNAPSHOT_DATE}'));</sql>
+      <sql>SELECT ops.reconcile_mart('${RUN_ID}', mart.resolve_snapshot('${RUN_ID}', '${SNAPSHOT_DATE}'));</sql>
       <useVariableSubstitution>Y</useVariableSubstitution>
       <sqlfromfile>N</sqlfromfile>
       <sqlfilename />

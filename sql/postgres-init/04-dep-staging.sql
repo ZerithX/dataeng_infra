@@ -404,6 +404,8 @@ CREATE OR REPLACE FUNCTION stg.refresh_all() RETURNS TABLE (step text, rows_chan
 
 -- Unified release list (all registries) used by DQ-VER-01, DQ-REL-01 and libyears
 CREATE OR REPLACE VIEW stg.v_registry_release AS
+SELECT package_key, version, min(released_at_utc) AS released_at_utc
+FROM (
 SELECT package_key, version, min(upload_time_utc) AS released_at_utc FROM stg.pypi_release_file GROUP BY 1, 2
 UNION ALL
 SELECT stg.package_key('PYPI', r.payload#>>'{info,name}'), rel.key, NULL::timestamptz      -- PyPI versions without files (no date)
@@ -412,7 +414,8 @@ WHERE r.source_system = 'PYPI' AND jsonb_array_length(rel.value) = 0
 UNION ALL
 SELECT package_key, version, released_at_utc FROM stg.npm_version_time
 UNION ALL
-SELECT package_key, version, released_at_utc FROM stg.packagist_version;
+SELECT package_key, version, released_at_utc FROM stg.packagist_version
+) releases GROUP BY package_key, version;
 
 -- ================================================================ MDM (crosswalks)
 CREATE OR REPLACE FUNCTION mdm.refresh_package_identity() RETURNS int LANGUAGE plpgsql AS $$

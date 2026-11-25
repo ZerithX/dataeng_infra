@@ -102,14 +102,79 @@ INSERT INTO mart.dim_package (package_sk, package_bk, version, valid_from, valid
 VALUES (0, 'UNKNOWN', 1, '1900-01-01', '2199-12-31', true) ON CONFLICT DO NOTHING;
 
 -- ------------------------------------------------------------ LOAD HELPERS
--- Sortable version key: four numeric parts padded with 0, then 1 = final / 0 = pre-release.
--- Enough to order fixes and releases; matching versions to vulnerabilities stays with OSV (ADR-02).
-CREATE OR REPLACE FUNCTION mart.version_key(v text) RETURNS numeric[] LANGUAGE sql IMMUTABLE AS $$
-  SELECT CASE WHEN num IS NULL THEN NULL ELSE
-    (string_to_array(num, '.')::numeric[] || ARRAY[0,0,0,0]::numeric[])[1:4]
-    || CASE WHEN rest ~* '^[-_.]?(a|alpha|b|beta|c|rc|pre|preview|dev)([-_.]?\d|[-_.]|$)' OR rest ~ '^-\D' THEN 0::numeric ELSE 1::numeric END END
-  FROM (SELECT (regexp_match(x, '^(\d+(?:\.\d+)*)'))[1] AS num, regexp_replace(x, '^\d+(\.\d+)*', '') AS rest
-        FROM (SELECT regexp_replace(v, '^(v|\d+!)', '') AS x) a) b $$;
+-- Ordering only: OSV still decides which versions are affected (ADR-02).
+-- Keep prerelease identifiers/serials, epochs and release components. A -1 separator
+-- makes a longer release sort after the shorter equivalent, without truncating it.
+-- Unsupported spellings return NULL instead of inventing a fixed-version order.
+CREATE OR REPLACE FUNCTION mart.version_key(v text, p_ecosystem text) RETURNS numeric[] LANGUAGE plpgsql IMMUTABLE AS $$
+DECLARE m text[]; r numeric[]; k numeric[]; rest text; local_part text; part text; ch text;
+        eco text := upper(p_ecosystem); pre int := 3; pre_n numeric := 0;
+        post_n numeric := -1; dev_flag int := 1; dev_n numeric := 0;
+BEGIN
+  m := regexp_match(regexp_replace(btrim(v), '^[vV]', ''), '^(?:(\d+)!)?(\d+(?:\.\d+)*)(.*)$');
+  IF m IS NULL THEN RETURN NULL; END IF;
+  r := string_to_array(m[2], '.')::numeric[];
+  WHILE cardinality(r) > 1 AND r[cardinality(r)] = 0 LOOP r := r[1:cardinality(r)-1]; END LOOP;
+  k := ARRAY[COALESCE(m[1]::numeric,0)] || r || ARRAY[-1::numeric];
+  rest := split_part(m[3], '+', 1);
+  local_part := substring(m[3] FROM '\+(.*)$');
+
+  IF eco IN ('NPM','SEMVER') THEN
+    IF m[1] IS NOT NULL THEN RETURN NULL; END IF;
+    IF rest = '' THEN RETURN k || ARRAY[1::numeric]; END IF;
+    IF left(rest,1) <> '-' THEN RETURN NULL; END IF;
+    k := k || ARRAY[0::numeric];
+    FOREACH part IN ARRAY string_to_array(substring(rest FROM 2), '.') LOOP
+      IF part = '' OR part !~ '^[0-9A-Za-z-]+$' THEN RETURN NULL; END IF;
+      IF part ~ '^\d+$' THEN k := k || ARRAY[0::numeric,part::numeric];
+      ELSE
+        k := k || ARRAY[1::numeric];
+        FOREACH ch IN ARRAY regexp_split_to_array(part, '') LOOP k := k || ascii(ch)::numeric; END LOOP;
+        k := k || ARRAY[0::numeric];
+      END IF;
+    END LOOP;
+    RETURN k;
+  END IF;
+  IF eco NOT IN ('PYPI','PACKAGIST') THEN RETURN NULL; END IF;
+
+  rest := lower(rest);
+  m := regexp_match(rest, '^([-_.]?(alpha|a|beta|b|preview|pre|rc|c)[-_.]?(\d*))');
+  IF m IS NOT NULL THEN
+    pre := CASE WHEN m[2] IN ('a','alpha') THEN 0 WHEN m[2] IN ('b','beta') THEN 1 ELSE 2 END;
+    pre_n := COALESCE(NULLIF(m[3],''),'0')::numeric;
+    rest := substring(rest FROM length(m[1])+1);
+  END IF;
+  m := regexp_match(rest, '^([-_.]?(post|rev|r|patch|pl|p)[-_.]?(\d*))');
+  IF m IS NOT NULL THEN
+    post_n := COALESCE(NULLIF(m[3],''),'0')::numeric;
+    rest := substring(rest FROM length(m[1])+1);
+  ELSIF rest ~ '^-\d+$' AND eco = 'PYPI' THEN
+    post_n := substring(rest FROM 2)::numeric; rest := '';
+  END IF;
+  m := regexp_match(rest, '^([-_.]?dev[-_.]?(\d*))$');
+  IF m IS NOT NULL THEN
+    dev_flag := 0; dev_n := COALESCE(NULLIF(m[2],''),'0')::numeric; rest := '';
+    IF pre = 3 AND post_n = -1 THEN pre := -1; END IF;
+  END IF;
+  IF rest <> '' THEN RETURN NULL; END IF;
+  k := k || ARRAY[pre::numeric,pre_n,post_n,dev_flag::numeric,dev_n];
+  IF eco <> 'PYPI' OR local_part IS NULL THEN RETURN k || ARRAY[0::numeric]; END IF;
+  k := k || ARRAY[1::numeric];
+  FOREACH part IN ARRAY regexp_split_to_array(lower(local_part), '[-_.]') LOOP
+    IF part = '' OR part !~ '^[0-9a-z]+$' THEN RETURN NULL; END IF;
+    IF part ~ '^\d+$' THEN k := k || ARRAY[1::numeric,part::numeric];
+    ELSE
+      k := k || ARRAY[0::numeric];
+      FOREACH ch IN ARRAY regexp_split_to_array(part, '') LOOP k := k || ascii(ch)::numeric; END LOOP;
+      k := k || ARRAY[-1::numeric];
+    END IF;
+  END LOOP;
+  RETURN k;
+END $$;
+
+-- Retain the original one-argument interface for numeric/PEP 440 callers.
+CREATE OR REPLACE FUNCTION mart.version_key(v text) RETURNS numeric[] LANGUAGE sql IMMUTABLE AS
+$$ SELECT mart.version_key(v, 'PYPI') $$;
 
 -- Priority matrix (docs/RISK_MODEL_DEPRISK.md section 7). Known exploitation (KEV) or EPSS >= 0.1
 -- is treated like HIGH. The 0.1 threshold is a group decision.
@@ -121,6 +186,34 @@ CREATE OR REPLACE FUNCTION mart.priority(p_sev_rank int, p_is_dev boolean, p_in_
 -- Empty SNAPSHOT_DATE = today (database time zone Asia/Jakarta)
 CREATE OR REPLACE FUNCTION mart.snapshot_date(p text) RETURNS date LANGUAGE sql STABLE AS
 $$ SELECT CASE WHEN p IS NULL OR btrim(p) = '' OR p LIKE '${%' THEN current_date ELSE p::date END $$;   -- '${...}' = unresolved Hop parameter
+
+-- One immutable date context per RUN_ID, shared by wf_05, its pipeline and wf_06.
+-- Snapshot dates can be historical; SCD2 attributes were observed when the run started.
+CREATE TABLE IF NOT EXISTS ops.snapshot_context (
+  run_id text PRIMARY KEY CHECK (btrim(run_id) <> ''),
+  snapshot_date date NOT NULL,
+  observed_on date NOT NULL DEFAULT current_date,
+  created_at timestamptz NOT NULL DEFAULT now());
+
+CREATE OR REPLACE FUNCTION mart.resolve_snapshot(p_run text, p_requested text) RETURNS date LANGUAGE plpgsql AS $$
+DECLARE saved date; explicit_date boolean := p_requested IS NOT NULL AND btrim(p_requested) <> '' AND p_requested NOT LIKE '${%';
+BEGIN
+  INSERT INTO ops.snapshot_context(run_id,snapshot_date) VALUES (p_run,mart.snapshot_date(p_requested))
+  ON CONFLICT (run_id) DO NOTHING;
+  SELECT snapshot_date INTO STRICT saved FROM ops.snapshot_context WHERE run_id=p_run;
+  IF explicit_date AND p_requested::date <> saved THEN
+    RAISE EXCEPTION 'RUN_ID % already uses snapshot %, requested %; use a new RUN_ID for another snapshot',p_run,saved,p_requested
+      USING ERRCODE='22023';
+  END IF;
+  RETURN saved;
+END $$;
+
+CREATE OR REPLACE FUNCTION mart.observation_date(p_run text) RETURNS date LANGUAGE plpgsql STABLE AS $$
+DECLARE observed date;
+BEGIN
+  SELECT observed_on INTO STRICT observed FROM ops.snapshot_context WHERE run_id=p_run;
+  RETURN observed;
+END $$;
 
 CREATE OR REPLACE FUNCTION mart.date_sk(d date) RETURNS int LANGUAGE sql IMMUTABLE AS
 $$ SELECT (extract(year FROM d) * 10000 + extract(month FROM d) * 100 + extract(day FROM d))::int $$;
@@ -141,7 +234,7 @@ FROM (SELECT package_key, latest_version FROM stg.pypi_package
       UNION ALL SELECT package_key, latest_version FROM stg.npm_package
       UNION ALL (SELECT DISTINCT ON (package_key) package_key, version FROM stg.packagist_version
                  WHERE is_stable AND version_normalized ~ '^\d+(\.\d+)*$'
-                 ORDER BY package_key, mart.version_key(version) DESC NULLS LAST)) l
+                 ORDER BY package_key, mart.version_key(version, 'PACKAGIST') DESC NULLS LAST)) l
 LEFT JOIN stg.v_registry_release r ON r.package_key = l.package_key AND r.version = l.latest_version;
 
 -- Input of pl_05_dim_package_scd2.hpl
@@ -166,11 +259,11 @@ FROM (SELECT DISTINCT ON (e.package_key, e.version_used, vi.vuln_key) e.package_
       JOIN mdm.vuln_identity vi USING (vuln_id)
       JOIN stg.osv_range_event f ON f.vuln_id = e.vuln_id AND f.package_key = e.package_key
                                 AND f.range_type IN ('ECOSYSTEM','SEMVER') AND f.fixed IS NOT NULL
-      WHERE mart.version_key(f.fixed) > mart.version_key(e.version_used)
-      ORDER BY e.package_key, e.version_used, vi.vuln_key, mart.version_key(f.fixed), f.fixed) f
+      WHERE mart.version_key(f.fixed, split_part(e.package_key,':',1)) > mart.version_key(e.version_used, split_part(e.package_key,':',1))
+      ORDER BY e.package_key, e.version_used, vi.vuln_key, mart.version_key(f.fixed, split_part(e.package_key,':',1)), f.fixed) f
 LEFT JOIN LATERAL (SELECT x.released_at FROM mart.dim_package_version x
                    WHERE x.package_bk = f.package_key
-                     AND (x.version = f.fixed OR mart.version_key(x.version) = mart.version_key(f.fixed))
+                     AND (x.version = f.fixed OR mart.version_key(x.version, split_part(f.package_key,':',1)) = mart.version_key(f.fixed, split_part(f.package_key,':',1)))
                    ORDER BY (x.version = f.fixed) DESC, x.released_at LIMIT 1) r ON true;
 
 -- ------------------------------------------------------------ LOAD: DIMENSIONS (Type 1; dim_package is SCD2, loaded by Hop)
@@ -266,7 +359,7 @@ BEGIN
          is_dev, is_direct, fix_available, first_fixed_version, fix_released_at, patch_lag_days, in_kev, epss_score, priority)
   SELECT dsk, pr.project_sk, pv.package_version_sk, v.vulnerability_sk, sv.severity_sk, COALESCE(p.package_sk, 0),
          d.is_dev, d.is_direct, f.first_fixed_version IS NOT NULL, f.first_fixed_version, f.fix_released_at,
-         GREATEST(0, p_date - f.fix_released_at), NULL, NULL,
+         CASE WHEN f.fix_released_at IS NOT NULL THEN GREATEST(0, p_date - f.fix_released_at) END, NULL, NULL,
          mart.priority(sv.severity_rank, d.is_dev, NULL, NULL)
   FROM mart.v_dependency_in d
   JOIN stg.v_exposure_unique e ON e.package_key = d.package_key AND e.version_used = d.version_used AND NOT e.all_withdrawn
@@ -287,7 +380,8 @@ BEGIN
   INSERT INTO mart.fact_dependency_snapshot (date_sk, project_sk, package_sk, package_version_sk, is_direct, is_dev, libyears,
          unique_vulns, high_critical_vulns, days_since_latest_release)
   SELECT dsk, pr.project_sk, COALESCE(p.package_sk, 0), pv.package_version_sk, d.is_direct, d.is_dev,
-         round((GREATEST(0, extract(epoch FROM l.released_at_utc - r.released_at_utc)) / 86400 / 365.25)::numeric, 4),
+         CASE WHEN l.released_at_utc IS NOT NULL AND r.released_at_utc IS NOT NULL THEN
+           round((GREATEST(0, extract(epoch FROM l.released_at_utc - r.released_at_utc)) / 86400 / 365.25)::numeric, 4) END,
          COALESCE(x.n, 0), COALESCE(x.hc, 0), p_date - l.released_at_utc::date
   FROM mart.v_dependency_in d
   JOIN mart.dim_project pr ON pr.project_bk = d.project_id

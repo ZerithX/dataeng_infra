@@ -68,6 +68,11 @@ Retries live in Airflow only (2 retries, 5 minutes apart). The load log is writt
 - **Rationale:** the standard transform handles version, validity and current flag visibly in the course tool; the facts need set operations over JSON-derived staging, where SQL is shorter and testable.
 - **Consequences:** the mart keeps history only for days on which the pipeline ran; a past `SNAPSHOT_DATE` is rebuilt from current staging. Row `package_sk = 0` (UNKNOWN) is required by Hop.
 
+#### PR #3 correction — snapshot dates and observation dates
+- `ops.snapshot_context` pins a snapshot date and an observation date once per `RUN_ID`; retries and reconciliation reuse it. A conflicting explicit snapshot is rejected.
+- SCD2 changes take effect on the run observation date, independently of a historical fact snapshot. A backfill looks up the historically valid dimension member and does not replay today's attributes into an old version.
+- Missing release dates remain NULL in libyears and patch lag. Registry releases have one row per package/version before joining facts. Fixed-version ordering uses ecosystem-specific prerelease identifiers; OSV remains responsible for affected-version matching.
+
 ## 4. Non-functional targets (proposed, to confirm at G6)
 
 | Signal | Target |

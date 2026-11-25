@@ -36,6 +36,8 @@ required = [
     'workspace/hop-project/workflows/wf_06_reconcile.hwf',
     'workspace/hop-project/pipelines/pl_05_dim_package_scd2.hpl',
     'workspace/python/verify_kpis.py', 'tests/run_mart_tests.sh',
+    'tests/mart_test_helpers.sh', 'tests/mart_regressions.sql',
+    'tests/test_mart_test_helpers.sh', 'tests/test_verify_kpis.py',
     'workspace/python/load_sample_to_raw.py',
 ]
 for rel in required:
