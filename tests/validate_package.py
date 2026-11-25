@@ -32,6 +32,12 @@ required = [
     'workspace/hop-project/workflows/wf_01_api_to_raw_all.hwf',
     'workspace/hop-project/workflows/wf_01_api_to_raw_github.hwf',
     'workspace/hop-project/pipelines/pl_01_api_to_raw_github.hpl',
+    'workspace/hop-project/workflows/wf_05_stg_to_mart.hwf',
+    'workspace/hop-project/workflows/wf_06_reconcile.hwf',
+    'workspace/hop-project/pipelines/pl_05_dim_package_scd2.hpl',
+    'workspace/python/verify_kpis.py', 'tests/run_mart_tests.sh',
+    'tests/mart_test_helpers.sh', 'tests/mart_regressions.sql',
+    'tests/test_mart_test_helpers.sh', 'tests/test_verify_kpis.py',
     'workspace/python/load_sample_to_raw.py',
 ]
 for rel in required:
@@ -64,9 +70,9 @@ dag = (ROOT / 'modules/airflow/dags/dep_risk_dag.py').read_text(encoding='utf-8'
 called = sorted(set(re.findall(r'"(wf_\d\d_\w+\.hwf)"', dag)))
 missing = [wf for wf in called if not (ROOT / 'workspace/hop-project/workflows' / wf).is_file()]
 
-# .env must never be committed
-tracked = subprocess.run(['git', 'ls-files', '.env'], cwd=ROOT, capture_output=True, text=True).stdout.strip()
-assert not tracked, '.env is tracked by git: remove it with git rm --cached .env'
+# No .env variant (.env, .env.backup, ...) may be committed; only the template
+tracked = set(subprocess.run(['git', 'ls-files', '.env*'], cwd=ROOT, capture_output=True, text=True).stdout.split())
+assert tracked <= {'.env.example'}, 'tracked secret files, remove with git rm --cached: ' + ', '.join(sorted(tracked - {'.env.example'}))
 
 print('STATIC CHECKS: PASS')
 print('Hop workflows called by the DAG but not built yet:', ', '.join(missing) or 'none')

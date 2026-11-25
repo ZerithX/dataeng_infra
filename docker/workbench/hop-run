@@ -1,4 +1,6 @@
 #!/bin/bash
 set -e
+# Hop fails at start when its config/audit folders are missing (fresh workbench_config volume)
+mkdir -p "${HOP_CONFIG_FOLDER:-/config/hop-config}" "${HOP_AUDIT_FOLDER:-/config/hop-audit}"
 cd /opt/hop
 exec ./hop-run.sh "$@"

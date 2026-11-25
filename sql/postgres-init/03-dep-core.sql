@@ -26,11 +26,17 @@ CREATE TABLE IF NOT EXISTS raw.api_response (
 );
 CREATE INDEX IF NOT EXISTS ix_dep_raw_lookup ON raw.api_response (source_system, endpoint, request_key, fetched_at DESC);
 
+-- Registry names and GitHub repositories are case-insensitive (PyPI also treats - _ . alike, PEP 503):
+-- 'Django' (sample files) and 'django' (Hop ingestion) are one key, or staging would see the package twice.
+CREATE OR REPLACE FUNCTION raw.canonical_key(p_source text, p_key text) RETURNS text LANGUAGE sql IMMUTABLE AS $$
+  SELECT CASE WHEN p_source = 'PYPI' THEN lower(regexp_replace(p_key, '[-_.]+', '-', 'g'))
+              WHEN p_source IN ('NPM','PACKAGIST','GITHUB') THEN lower(p_key) ELSE p_key END $$;
+
 CREATE OR REPLACE VIEW raw.v_api_response_latest AS
-SELECT DISTINCT ON (source_system, endpoint, request_key) *
+SELECT DISTINCT ON (source_system, endpoint, raw.canonical_key(source_system, request_key)) *
 FROM raw.api_response
 WHERE http_status IS NULL OR http_status = 200
-ORDER BY source_system, endpoint, request_key, fetched_at DESC, response_id DESC;
+ORDER BY source_system, endpoint, raw.canonical_key(source_system, request_key), fetched_at DESC, response_id DESC;
 
 -- ---------------------------------------------------------------- OPS
 -- Source inventory = workbook sheet "Sources" (SRC-01..SRC-05)
@@ -114,6 +120,58 @@ CREATE TABLE IF NOT EXISTS ops.reconciliation (
   checked_at  timestamptz NOT NULL DEFAULT now()
 );
 
+-- One row per step of a run: which job moved which rows from where to where, on which data version.
+-- data_version = highest raw.response_id visible when the step was logged ('raw<=471').
+CREATE TABLE IF NOT EXISTS ops.step_log (
+  step_log_id   bigserial PRIMARY KEY,
+  run_id        text        NOT NULL,
+  workflow      text        NOT NULL,
+  step          text        NOT NULL,
+  source_table  text,
+  target_table  text,
+  rows_in       bigint,
+  rows_out      bigint,
+  rows_rejected bigint,
+  started_at    timestamptz NOT NULL,
+  ended_at      timestamptz NOT NULL,
+  data_version  text
+);
+CREATE INDEX IF NOT EXISTS ix_step_log_run ON ops.step_log (run_id, workflow);
+
+CREATE OR REPLACE FUNCTION ops.data_version() RETURNS text LANGUAGE sql STABLE AS
+$$ SELECT 'raw<=' || COALESCE(max(response_id), 0) FROM raw.api_response $$;
+
+CREATE OR REPLACE FUNCTION ops.log_step(p_run text, p_wf text, p_step text, p_src text, p_tgt text,
+  p_in bigint, p_out bigint, p_rej bigint, p_started timestamptz) RETURNS void LANGUAGE sql AS $$
+  INSERT INTO ops.step_log (run_id, workflow, step, source_table, target_table, rows_in, rows_out, rows_rejected, started_at, ended_at, data_version)
+  VALUES (p_run, p_wf, p_step, p_src, p_tgt, p_in, p_out, p_rej, p_started, clock_timestamp(), ops.data_version()) $$;
+
+-- Run log of a workflow: one ops.pipeline_runs row per attempt; totals come from ops.step_log
+CREATE OR REPLACE FUNCTION ops.run_start(p_run text, p_wf text) RETURNS bigint LANGUAGE sql AS $$
+  INSERT INTO ops.pipeline_runs (pipeline_name, run_ref, started_at, status) VALUES (p_wf, p_run, clock_timestamp(), 'RUNNING') RETURNING run_id $$;
+
+CREATE OR REPLACE FUNCTION ops.run_end(p_run text, p_wf text, p_status text) RETURNS void LANGUAGE sql AS $$
+  UPDATE ops.pipeline_runs r SET completed_at = clock_timestamp(), status = p_status,
+         rows_processed = s.rows_in, rows_rejected = s.rows_rejected, message = s.steps || ' step(s) logged, ' || ops.data_version()
+  FROM (SELECT count(*) AS steps, sum(l.rows_in) AS rows_in, sum(l.rows_rejected) AS rows_rejected
+        FROM ops.step_log l
+        WHERE l.run_id = p_run AND l.workflow = p_wf
+          AND l.started_at >= (SELECT max(x.started_at) FROM ops.pipeline_runs x WHERE x.run_ref = p_run AND x.pipeline_name = p_wf)) s
+  WHERE r.run_id = (SELECT max(x.run_id) FROM ops.pipeline_runs x WHERE x.run_ref = p_run AND x.pipeline_name = p_wf) $$;
+
+-- Freshness measured at the end of every run (SLO: 24 h since the last successful request of a source)
+CREATE TABLE IF NOT EXISTS ops.freshness_log (
+  run_id text NOT NULL, source_system text NOT NULL, last_success_at timestamptz,
+  age_hours numeric, slo_hours numeric NOT NULL DEFAULT 24,
+  slo_status text NOT NULL CHECK (slo_status IN ('MET','BREACHED','NO_DATA')),
+  measured_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (run_id, source_system));
+
+CREATE OR REPLACE VIEW ops.v_freshness AS
+SELECT source_system, max(last_success_at) AS last_success_at,
+       round((extract(epoch FROM now() - max(last_success_at)) / 3600)::numeric, 1) AS age_hours
+FROM ops.load_log GROUP BY source_system;
+
 -- ---------------------------------------------------------------- MDM
 -- One identity per package across manifest, registry, deps.dev and GitHub
 CREATE TABLE IF NOT EXISTS mdm.package_identity (
@@ -166,7 +224,9 @@ INSERT INTO dq.rule_catalog VALUES
  ('DQ-REL-01','stg.pypi_release_file','upload_time_utc','Completeness','Release used for libyears has a timestamp','WARNING','WARN','Lead B (staging)',0.98,'Releases without files have no date (23 in the sample)','ACTIVE'),
  ('DQ-LIC-01','stg.pypi_package / stg.npm_package / stg.packagist_version','license','Completeness','Licence present, with PyPI classifier fallback','INFO','WARN','Lead C (quality)',0.95,'Licence risk (Q3 context) needs a value; jinja2 has it only in classifiers','ACTIVE'),
  ('REC-ADV-01','stg.depsdev_version_advisory vs stg.osv_exposure','advisory ids','Consistency','Advisory ids per package version: deps.dev = OSV','WARNING','EXCEPTION','Lead A (ingestion)',0.9,'Two sources must agree on which advisories affect a version; Packagist is not covered by deps.dev','ACTIVE'),
- ('REC-REL-01','stg.depsdev_version vs registry release tables','published date','Consistency','Pinned version publish date: deps.dev = registry (same day)','INFO','WARN','Lead A (ingestion)',0.95,'Checks that both sources describe the same release','DRAFT')
+ ('REC-REL-01','stg.depsdev_version vs registry release tables','published date','Consistency','Pinned version publish date: deps.dev = registry (same day)','INFO','WARN','Lead A (ingestion)',0.95,'Checks that both sources describe the same release','DRAFT'),
+ ('REC-ROW-01','stg.manifest_dependency vs mart.fact_dependency_snapshot','row count','Consistency','Staged dependencies = fact rows + quarantined rows, per application','CRITICAL','EXCEPTION','Lead D (model)',1,'No dependency may disappear between staging and the mart without a quarantine record','ACTIVE'),
+ ('REC-SUM-01','stg.v_exposure_unique vs mart.fact_dependency_snapshot','unique_vulns','Consistency','Sum of unique_vulns = exposure rows in staging = exposure fact rows, per application and date','CRITICAL','EXCEPTION','Lead D (model)',1,'The additive measure behind the vulnerability KPIs must survive the load','ACTIVE')
 ON CONFLICT (rule_id) DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS dq.quarantine (

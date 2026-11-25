@@ -1,0 +1,10 @@
+KPI     application                 snapshot      expected  observed   delta  result
+KPI-01  js-shop-web                 2026-11-25          42        42    0.00  PASS
+KPI-01  php-admin                   2026-11-25          23        23    0.00  PASS
+KPI-01  py-campus-app               2026-11-25         116       116    0.00  PASS
+KPI-03  js-shop-web                 2026-11-25       45.59     45.59    0.00  PASS
+KPI-03  php-admin                   2026-11-25       24.42     24.42    0.00  PASS
+KPI-03  py-campus-app               2026-11-25       42.54     42.54    0.00  PASS
+KPI-06  js-shop-web                 2026-11-25          21        21    0.00  PASS
+KPI-06  php-admin                   2026-11-25          10        10    0.00  PASS
+KPI-06  py-campus-app               2026-11-25          70        70    0.00  PASS

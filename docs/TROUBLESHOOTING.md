@@ -13,6 +13,7 @@
 | Hop connection missing | project not registered / metadata missing | `lab.ps1 hop-setup`; ensure JSON in `hop-project/metadata/rdbms` and environment values |
 | `Workflow run configuration 'local' could not be found` | run configuration metadata missing | Files `hop-project/metadata/*-run-configuration/local.json` must exist |
 | Hop: `password authentication failed for user "labuser"` | Hop does not read OS env vars | `HOP_OPTIONS` with `-DLAB_DB_PASSWORD` in `compose.yaml`; recreate with `lab.ps1 up core` |
+| `hop-gui`: `Parent directory file:///config/hop-config does not exist!` | `hop-setup` never ran on this workbench volume | `lab.ps1 hop-setup` (now also run by `lab.ps1 up core`) |
 | Hop GUI run: `No database connection is defined` | GUI is in project `default`, which has no `lab-postgres` | Select project `capstone-local` (top-left dropdown); `lab.ps1 hop-setup` makes it the default |
 | Hop GUI: `Unable to write event to filename './audit/...'` | audit folder defaults to `/opt/hop/audit` (owned by root) | `HOP_AUDIT_FOLDER` in `compose.yaml`; recreate with `lab.ps1 up core` |
 | GitHub: all repos `FAILED HTTP 401` | `GITHUB_TOKEN` in `.env` is wrong/expired, or container still has old `HOP_OPTIONS` | Fix the token, then `lab.ps1 up core` (and `up orchestration`); empty token = anonymous calls (60/h) |

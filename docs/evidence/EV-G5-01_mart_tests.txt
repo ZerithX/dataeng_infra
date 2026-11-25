@@ -1,0 +1,80 @@
+Mart tests 2026-11-25T10:24:32Z, commit 03b1095+uncommitted, database labtest_mart
+PASS  TEST-04   Sample loaded for the first time
+      expected: 340 payloads read, 340 new rows in raw.api_response
+      observed: 340 payloads read, 340 new rows in raw.api_response
+PASS  TEST-04   Second load inserts nothing
+      expected: 340 payloads read, 0 new rows in raw.api_response
+      observed: 340 payloads read, 0 new rows in raw.api_response
+PASS  TEST-12   wf_02..wf_06 from an empty database
+      expected: 0
+      observed: 0
+PASS  TEST-04   Second staging refresh changes 0 rows
+      expected: 0
+      observed: 0
+PASS  TEST-05   Alias merge and advisory cross-check
+      expected: REC-ADV-01 EXCEPTION 4; REC-ADV-01 FAIL 1; REC-ADV-01 PASS 15; 265 -> 178
+      observed: REC-ADV-01 EXCEPTION 4; REC-ADV-01 FAIL 1; REC-ADV-01 PASS 15; 265 -> 178
+PASS  REC-01    Staging = mart (rows and unique_vulns), nothing unexplained
+      expected: 
+      observed: 
+PASS  KPI       KPI-01/03/06 equal the recomputation from raw JSON (9 comparisons)
+      expected: 9
+      observed: 9
+PASS  TEST-09   pillow 8.1.0: semantic view = distinct CVE/ids counted in staging
+      expected: 69
+      observed: 69
+PASS  TEST-10   libyears of minimist: (release 1.2.8 - release 1.2.5) / 365.25 days
+      expected: 2.9129
+      observed: 2.9129
+PASS  TEST-11   patch lag of CVE-2021-44906 (minimist): today - release date of 1.2.6
+      expected: 1709
+      observed: 1709
+PASS  TEST-13   Rerun of the same date: same row counts (dependency/exposure/package/release)
+      expected: 20/178/21/3754
+      observed: 20/178/21/3754
+PASS  TEST-06   NEGATIVE flask 99.0.0: quality gate fails
+      expected: 1
+      observed: 1
+PASS  TEST-06   Quarantine row survives the failed workflow
+      expected: py-campus-app|PYPI:flask@99.0.0 CRITICAL OPEN
+      observed: py-campus-app|PYPI:flask@99.0.0 CRITICAL OPEN
+PASS  TEST-06   Failed run is recorded
+      expected: FAILED
+      observed: FAILED
+PASS  TEST-06   Quarantined row stays out of the mart and the delta is explained
+      expected: REC-ROW-01 py-campus-app EXCEPTION
+      observed: REC-ROW-01 py-campus-app EXCEPTION
+PASS  TEST-14   RECOVERY flask corrected: gate, mart and reconciliation pass
+      expected: 0
+      observed: 0
+PASS  TEST-14   flask is back in the mart, no delta left
+      expected: 20/178/21/3754
+      observed: 20/178/21/3754
+PASS  TEST-15   SCD2: a licence change opens version 2 (simulated change on axios)
+      expected: v1 MIT false; v2 Apache-2.0 true
+      observed: v1 MIT false; v2 Apache-2.0 true
+PASS  TEST-15   Old facts keep the old licence, new facts get the new one
+      expected: MIT; Apache-2.0
+      observed: MIT; Apache-2.0
+PASS  TEST-16   NEGATIVE silent loss of one fact row: wf_06 fails
+      expected: 1
+      observed: 1
+PASS  TEST-16   Both reconciliation rules see it
+      expected: REC-ROW-01 js-shop-web FAIL; REC-SUM-01 js-shop-web FAIL
+      observed: REC-ROW-01 js-shop-web FAIL; REC-SUM-01 js-shop-web FAIL
+PASS  TEST-01   analyst_ro on raw
+      expected: permission denied for schema raw
+      observed: permission denied for schema raw
+PASS  TEST-01   analyst_ro on mart
+      expected: permission denied for schema mart
+      observed: permission denied for schema mart
+PASS  TEST-02   analyst_ro on semantic
+      expected: allowed
+      observed: allowed
+PASS  TEST-03   dep_loader on stg
+      expected: permission denied for schema stg
+      observed: permission denied for schema stg
+PASS  TEST-17   Bootstrap SQL applied again keeps the data
+      expected: 39/356/22/3754
+      observed: 39/356/22/3754
+RESULT: 26 passed, 0 failed

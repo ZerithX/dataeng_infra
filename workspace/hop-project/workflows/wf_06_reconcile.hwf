@@ -1,0 +1,281 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<workflow>
+  <name>wf_06_reconcile</name>
+  <name_sync_with_filename>Y</name_sync_with_filename>
+  <description>Dependency Risk Mart: reconciliation and freshness</description>
+  <extended_description>Source-to-source checks (REC-ADV-01, REC-VUL-01, REC-REL-01), staging-to-mart checks (REC-ROW-01, REC-SUM-01) and freshness per source. Only an unexplained staging-to-mart difference fails the workflow; source-to-source differences and stale sources are recorded as evidence. Prepared with AI assistance (Claude); reviewed and owned by the group.</extended_description>
+  <workflow_version>0.1</workflow_version>
+  <workflow_status>0</workflow_status>
+  <created_user>-</created_user>
+  <created_date>2026/11/25 18:00:00.000</created_date>
+  <modified_user>-</modified_user>
+  <modified_date>2026/11/25 18:00:00.000</modified_date>
+  <parameters>
+    <parameter>
+      <name>RUN_ID</name>
+      <default_value>MANUAL</default_value>
+      <description>Run id (Airflow run_id)</description>
+    </parameter>
+    <parameter>
+      <name>SNAPSHOT_DATE</name>
+      <default_value></default_value>
+      <description>Snapshot date YYYY-MM-DD; empty reuses the date pinned by wf_05 for this RUN_ID, even on a retry after midnight.</description>
+    </parameter>
+  </parameters>
+  <actions>
+    <action>
+      <name>Start</name>
+      <description />
+      <type>SPECIAL</type>
+      <attributes />
+      <repeat>N</repeat>
+      <schedulerType>0</schedulerType>
+      <intervalSeconds>0</intervalSeconds>
+      <intervalMinutes>60</intervalMinutes>
+      <hour>12</hour>
+      <minutes>0</minutes>
+      <weekDay>1</weekDay>
+      <DayOfMonth>1</DayOfMonth>
+      <parallel>N</parallel>
+      <xloc>48</xloc>
+      <yloc>96</yloc>
+      <attributes_hac />
+    </action>
+    <action>
+      <name>Log start</name>
+      <description>Open the run in ops.pipeline_runs</description>
+      <type>SQL</type>
+      <attributes />
+      <sql>SELECT ops.run_start('${RUN_ID}', 'wf_06_reconcile'), mart.resolve_snapshot('${RUN_ID}', '${SNAPSHOT_DATE}');</sql>
+      <useVariableSubstitution>Y</useVariableSubstitution>
+      <sqlfromfile>N</sqlfromfile>
+      <sqlfilename />
+      <sendOneStatement>Y</sendOneStatement>
+      <connection>lab-postgres</connection>
+      <parallel>N</parallel>
+      <xloc>224</xloc>
+      <yloc>96</yloc>
+      <attributes_hac />
+    </action>
+    <action>
+      <name>Reconcile sources</name>
+      <description>REC-ADV-01, REC-VUL-01, REC-REL-01</description>
+      <type>SQL</type>
+      <attributes />
+      <sql>SELECT ops.reconcile('${RUN_ID}');</sql>
+      <useVariableSubstitution>Y</useVariableSubstitution>
+      <sqlfromfile>N</sqlfromfile>
+      <sqlfilename />
+      <sendOneStatement>Y</sendOneStatement>
+      <connection>lab-postgres</connection>
+      <parallel>N</parallel>
+      <xloc>400</xloc>
+      <yloc>96</yloc>
+      <attributes_hac />
+    </action>
+    <action>
+      <name>Reconcile mart</name>
+      <description>REC-ROW-01, REC-SUM-01</description>
+      <type>SQL</type>
+      <attributes />
+      <sql>SELECT ops.reconcile_mart('${RUN_ID}', mart.resolve_snapshot('${RUN_ID}', '${SNAPSHOT_DATE}'));</sql>
+      <useVariableSubstitution>Y</useVariableSubstitution>
+      <sqlfromfile>N</sqlfromfile>
+      <sqlfilename />
+      <sendOneStatement>Y</sendOneStatement>
+      <connection>lab-postgres</connection>
+      <parallel>N</parallel>
+      <xloc>576</xloc>
+      <yloc>96</yloc>
+      <attributes_hac />
+    </action>
+    <action>
+      <name>Record freshness</name>
+      <description>Age of every source against the 24 h SLO</description>
+      <type>SQL</type>
+      <attributes />
+      <sql>SELECT ops.record_freshness('${RUN_ID}');</sql>
+      <useVariableSubstitution>Y</useVariableSubstitution>
+      <sqlfromfile>N</sqlfromfile>
+      <sqlfilename />
+      <sendOneStatement>Y</sendOneStatement>
+      <connection>lab-postgres</connection>
+      <parallel>N</parallel>
+      <xloc>752</xloc>
+      <yloc>96</yloc>
+      <attributes_hac />
+    </action>
+    <action>
+      <name>Check mart</name>
+      <description>Raises on an unexplained difference</description>
+      <type>SQL</type>
+      <attributes />
+      <sql>SELECT ops.assert_mart_reconciled('${RUN_ID}');</sql>
+      <useVariableSubstitution>Y</useVariableSubstitution>
+      <sqlfromfile>N</sqlfromfile>
+      <sqlfilename />
+      <sendOneStatement>Y</sendOneStatement>
+      <connection>lab-postgres</connection>
+      <parallel>N</parallel>
+      <xloc>928</xloc>
+      <yloc>96</yloc>
+      <attributes_hac />
+    </action>
+    <action>
+      <name>Log success</name>
+      <description>Close the run</description>
+      <type>SQL</type>
+      <attributes />
+      <sql>SELECT ops.run_end('${RUN_ID}', 'wf_06_reconcile', 'SUCCESS');</sql>
+      <useVariableSubstitution>Y</useVariableSubstitution>
+      <sqlfromfile>N</sqlfromfile>
+      <sqlfilename />
+      <sendOneStatement>Y</sendOneStatement>
+      <connection>lab-postgres</connection>
+      <parallel>N</parallel>
+      <xloc>1104</xloc>
+      <yloc>96</yloc>
+      <attributes_hac />
+    </action>
+    <action>
+      <name>Success</name>
+      <description />
+      <type>SUCCESS</type>
+      <attributes />
+      <parallel>N</parallel>
+      <xloc>1280</xloc>
+      <yloc>96</yloc>
+      <attributes_hac />
+    </action>
+    <action>
+      <name>Log failure</name>
+      <description>Close the run as FAILED</description>
+      <type>SQL</type>
+      <attributes />
+      <sql>SELECT ops.run_end('${RUN_ID}', 'wf_06_reconcile', 'FAILED');</sql>
+      <useVariableSubstitution>Y</useVariableSubstitution>
+      <sqlfromfile>N</sqlfromfile>
+      <sqlfilename />
+      <sendOneStatement>Y</sendOneStatement>
+      <connection>lab-postgres</connection>
+      <parallel>N</parallel>
+      <xloc>400</xloc>
+      <yloc>272</yloc>
+      <attributes_hac />
+    </action>
+    <action>
+      <name>Abort</name>
+      <description>Mark the run as failed for Airflow</description>
+      <type>ABORT</type>
+      <attributes />
+      <message>wf_06_reconcile failed for ${RUN_ID}; see the log above</message>
+      <always_log_rows>N</always_log_rows>
+      <parallel>N</parallel>
+      <xloc>576</xloc>
+      <yloc>272</yloc>
+      <attributes_hac />
+    </action>
+  </actions>
+  <hops>
+    <hop>
+      <from>Start</from>
+      <to>Log start</to>
+      <enabled>Y</enabled>
+      <evaluation>Y</evaluation>
+      <unconditional>Y</unconditional>
+    </hop>
+    <hop>
+      <from>Log start</from>
+      <to>Log failure</to>
+      <enabled>Y</enabled>
+      <evaluation>N</evaluation>
+      <unconditional>N</unconditional>
+    </hop>
+    <hop>
+      <from>Log start</from>
+      <to>Reconcile sources</to>
+      <enabled>Y</enabled>
+      <evaluation>Y</evaluation>
+      <unconditional>N</unconditional>
+    </hop>
+    <hop>
+      <from>Reconcile sources</from>
+      <to>Log failure</to>
+      <enabled>Y</enabled>
+      <evaluation>N</evaluation>
+      <unconditional>N</unconditional>
+    </hop>
+    <hop>
+      <from>Reconcile sources</from>
+      <to>Reconcile mart</to>
+      <enabled>Y</enabled>
+      <evaluation>Y</evaluation>
+      <unconditional>N</unconditional>
+    </hop>
+    <hop>
+      <from>Reconcile mart</from>
+      <to>Log failure</to>
+      <enabled>Y</enabled>
+      <evaluation>N</evaluation>
+      <unconditional>N</unconditional>
+    </hop>
+    <hop>
+      <from>Reconcile mart</from>
+      <to>Record freshness</to>
+      <enabled>Y</enabled>
+      <evaluation>Y</evaluation>
+      <unconditional>N</unconditional>
+    </hop>
+    <hop>
+      <from>Record freshness</from>
+      <to>Log failure</to>
+      <enabled>Y</enabled>
+      <evaluation>N</evaluation>
+      <unconditional>N</unconditional>
+    </hop>
+    <hop>
+      <from>Record freshness</from>
+      <to>Check mart</to>
+      <enabled>Y</enabled>
+      <evaluation>Y</evaluation>
+      <unconditional>N</unconditional>
+    </hop>
+    <hop>
+      <from>Check mart</from>
+      <to>Log failure</to>
+      <enabled>Y</enabled>
+      <evaluation>N</evaluation>
+      <unconditional>N</unconditional>
+    </hop>
+    <hop>
+      <from>Check mart</from>
+      <to>Log success</to>
+      <enabled>Y</enabled>
+      <evaluation>Y</evaluation>
+      <unconditional>N</unconditional>
+    </hop>
+    <hop>
+      <from>Log success</from>
+      <to>Log failure</to>
+      <enabled>Y</enabled>
+      <evaluation>N</evaluation>
+      <unconditional>N</unconditional>
+    </hop>
+    <hop>
+      <from>Log success</from>
+      <to>Success</to>
+      <enabled>Y</enabled>
+      <evaluation>Y</evaluation>
+      <unconditional>N</unconditional>
+    </hop>
+    <hop>
+      <from>Log failure</from>
+      <to>Abort</to>
+      <enabled>Y</enabled>
+      <evaluation>Y</evaluation>
+      <unconditional>Y</unconditional>
+    </hop>
+  </hops>
+  <notepads />
+  <attributes />
+</workflow>

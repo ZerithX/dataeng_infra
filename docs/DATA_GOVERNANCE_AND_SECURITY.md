@@ -22,3 +22,9 @@
    over self-signed localhost HTTPS is not adequate for remote Internet access.
 10. **Non-production setup:** Airflow standalone and Superset with SQLite
     metadata are suitable only for controlled local machines.
+
+## Incident log
+
+| ID | Detected | What happened | Impact | Containment and recovery | Open |
+| --- | --- | --- | --- | --- | --- |
+| INC-01 | 2026-11-19 | `.env.backup` with local lab passwords was committed and pushed (commit `4818079`), because `.gitignore` covered only `.env` | Private repository; `GITHUB_TOKEN` empty in the file; local-only services on 127.0.0.1 | 2026-11-25: file removed from tracking, `.gitignore` now covers `.env*`, `tests/validate_package.py` fails on any tracked `.env*` except the template | Owner of the file rotates the passwords; the file is still in git history |

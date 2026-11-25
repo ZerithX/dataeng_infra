@@ -1,0 +1,73 @@
+EV-G5-03: PR #3 review-fix verification
+Run started: 2026-11-25T19:39:21Z (26 November 2026 WIB)
+Branch: feat/mart-kpi
+Revision: eeb3346 + uncommitted review fixes; not a claim about the unchanged PR head.
+Environment: Docker project dep-risk-mart-review, separate PostgreSQL/workbench containers and volumes.
+Database: labtest_mart_20261125193920_825 (created for this run, dropped by EXIT cleanup).
+Input: committed EV-G1-01 sample, 340 payloads, 20 dependencies in 3 simulated applications.
+Scope: wf_02 through wf_06; no API ingestion, manifest reader, full Airflow DAG or dashboard acceptance run.
+
+Commands:
+  python -B -m unittest discover -s tests -p 'test_*.py'
+  bash tests/test_mart_test_helpers.sh
+  python -B tests/validate_package.py
+  bash tests/run_mart_tests.sh
+The Docker commands used COMPOSE_PROJECT_NAME=dep-risk-mart-review and a temporary
+Compose override removing published ports; the source workspace's labdata was not used.
+
+Local checks:
+  PASS: 9 verifier unit regressions (missing application/KPI, duplicate, unexpected,
+        unknown versus zero, empty expectation, unverified KPI, numeric mismatch, complete matrix).
+  PASS: assertion helper regressions (failed rerun, view/schema denial, connection error, failed SQL reapply).
+  PASS: static package checks; wf_01_repo_to_raw_manifest.hwf remains listed as missing.
+  PASS: actual DAG snapshot template rendered UTC 2026-11-25 20:17 as WIB date 2026-11-26.
+
+Runtime assertions:
+  PASS TEST-04: first sample load 340 new payloads; second load 0 new.
+  PASS TEST-12: wf_02, wf_03, wf_04, wf_05, wf_06 succeeded from an empty test database.
+  PASS TEST-04: second staging refresh changed 0 rows.
+  PASS TEST-05: advisory checks 15 PASS, 1 FAIL, 4 EXCEPTION (known source discrepancy/coverage).
+  PASS TEST-05: 265 OSV exposure IDs became 178 alias-merged identities.
+  PASS REC-01: no unexplained staging-to-mart difference.
+  PASS KPI: complete 3-application x 3-KPI matrix matched raw recomputation (values below).
+  PASS TEST-09: pillow queue and staging distinct IDs both 69.
+  PASS TEST-10: minimist libyears 2.9129 matched registry release dates.
+  PASS TEST-11: minimist patch lag 1709 matched snapshot date minus fix release date.
+  PASS TEST-13: successful same-date rerun kept counts 20/178/21/3754
+                (dependency/exposure/package/release).
+  PASS TEST-06: invalid flask 99.0.0 failed the quality gate, retained its CRITICAL quarantine,
+                recorded FAILED, and was excluded with an explained reconciliation delta.
+  PASS TEST-14: corrected flask restored counts 20/178/21/3754.
+  PASS REG-SQL: 21 release/prerelease ordering/equality cases across PyPI, npm and Packagist.
+  PASS REG-SQL: missing pinned/fix dates remained NULL; missing-date coverage counted the dependency.
+  PASS REG-SQL: empty-file raw plus dated staging release produced one registry row and one dependency fact.
+  PASS REG-SQL: beta.2 was retained as a fix for beta.1.
+  PASS REG-SQL: a run pinned to yesterday reused that date and rejected a conflicting explicit date.
+  PASS TEST-15: simulated axios licence change created v1 MIT false; v2 Apache-2.0 true.
+  PASS TEST-15: old/new facts retained MIT; Apache-2.0 respectively.
+  PASS REG-SCD: historical rebuild after that change succeeded and kept exactly 2 package versions.
+  PASS REG-SCD: rebuilt historical facts still used MIT; current facts used Apache-2.0.
+  PASS TEST-16: deleting one fact caused reconciliation failure; both row and measure rules detected it.
+  PASS TEST-01/02/03: analyst denied on raw/mart, allowed on semantic; loader denied on staging.
+  PASS TEST-17: successful reapplication of all bootstrap SQL kept counts 39/356/22/3754.
+  RESULT: 29 passed, 0 failed (the SQL regression group contains the additional cases listed above).
+
+Independent KPI results (snapshot 2026-11-25; sample, not the previous live snapshot):
+  KPI     application       expected  observed  result
+  KPI-01  js-shop-web              42        42  PASS
+  KPI-01  php-admin                22        22  PASS
+  KPI-01  py-campus-app           114       114  PASS
+  KPI-03  js-shop-web           45.58     45.58  PASS
+  KPI-03  php-admin             24.21     24.21  PASS
+  KPI-03  py-campus-app         42.54     42.54  PASS
+  KPI-06  js-shop-web              21        21  PASS
+  KPI-06  php-admin                10        10  PASS
+  KPI-06  py-campus-app            69        69  PASS
+
+Interpretation and limits:
+  The six reported review issues have regression coverage and passed on the isolated sample.
+  A historical fact rebuild still uses current staging; it does not reconstruct historical source responses.
+  The licence change and missing/duplicate/prerelease cases are controlled fixtures, not observed incidents.
+  KPI-02/04/05 do not gain independent raw verification from this run.
+  Gate approval and consumer acceptance are not implied by these engineering test results.
+  Implementation and verification were assisted by OpenAI/OpenCode; the group owns the final review.
