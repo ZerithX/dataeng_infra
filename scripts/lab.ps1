@@ -50,6 +50,17 @@ try {
       # No --build: an image is built only when it does not exist yet. Use 'build' to rebuild.
       Ensure-Ready
       Compose (@('up','-d') + (Get-Services 'core'))
+      # Register the Hop project once the workbench answers (creates /config/hop-config; idempotent)
+      foreach ($i in 1..30) {
+        & docker compose -f compose.yaml exec -T -u abc workbench test -d /config/workspace *> $null
+        if ($LASTEXITCODE -eq 0) { break }
+        Start-Sleep -Seconds 2
+      }
+      & docker compose -f compose.yaml exec -T -u abc workbench /usr/local/bin/hop-setup *> $null
+      if ($LASTEXITCODE -eq 0) {
+        & docker compose -f compose.yaml exec -T -u abc workbench bash -lc 'cd /opt/hop && ./hop-conf.sh --default-project=capstone-local --default-environment=docker-local >/dev/null' *> $null
+        Write-Host 'Hop project capstone-local / environment docker-local ready'
+      } else { Write-Warning 'hop-setup failed; run: .\scripts\lab.ps1 hop-setup' }
       if ($Module -ne 'core') { Compose (@('--profile',$Module,'up','-d') + (Get-Services $Module)) }
     }
     'build' {

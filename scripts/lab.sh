@@ -39,6 +39,12 @@ case "$CMD" in
     # No --build: an image is built only when it does not exist yet. Use `build` to rebuild.
     check_ready
     compose up -d "${CORE[@]}"
+    # Register the Hop project once the workbench answers (creates /config/hop-config; idempotent)
+    for i in $(seq 1 30); do
+      compose exec -T -u abc workbench test -d /config/workspace >/dev/null 2>&1 && break
+      sleep 2
+    done
+    compose exec -T -u abc workbench /usr/local/bin/hop-setup >/dev/null       && compose exec -T -u abc workbench bash -lc 'cd /opt/hop && ./hop-conf.sh --default-project=capstone-local --default-environment=docker-local >/dev/null'       && echo 'Hop project capstone-local / environment docker-local ready'       || echo 'WARNING: hop-setup failed; run: bash scripts/lab.sh hop-setup' >&2
     if [[ "$ARG" != core ]]; then
       read -r -a targets <<< "$(services "$ARG")"
       compose --profile "$ARG" up -d "${targets[@]}"
