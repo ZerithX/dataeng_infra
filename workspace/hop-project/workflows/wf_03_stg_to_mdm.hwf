@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<workflow>
+  <name>wf_03_stg_to_mdm</name>
+  <name_sync_with_filename>Y</name_sync_with_filename>
+  <description>Dependency Risk Mart: refresh package and vulnerability identities</description>
+  <extended_description>Calls the existing mdm.refresh_package_identity() and mdm.refresh_vuln_identity() PostgreSQL functions after staging has been refreshed.</extended_description>
+  <workflow_version>0.1</workflow_version>
+  <workflow_status>0</workflow_status>
+  <created_user>-</created_user>
+  <created_date>2026/11/19 11:02:00.000</created_date>
+  <modified_user>-</modified_user>
+  <modified_date>2026/11/19 11:02:00.000</modified_date>
+  <parameters>
+    <parameter>
+      <name>RUN_ID</name>
+      <default_value>MANUAL</default_value>
+      <description>Run id (Airflow run_id)</description>
+    </parameter>
+  </parameters>
+  <actions>
+    <action>
+      <name>Start</name>
+      <description></description>
+      <type>SPECIAL</type>
+      <attributes />
+      <repeat>N</repeat>
+      <schedulerType>0</schedulerType>
+      <intervalSeconds>0</intervalSeconds>
+      <intervalMinutes>60</intervalMinutes>
+      <hour>12</hour>
+      <minutes>0</minutes>
+      <weekDay>1</weekDay>
+      <DayOfMonth>1</DayOfMonth>
+      <parallel>N</parallel>
+      <xloc>48</xloc>
+      <yloc>96</yloc>
+      <attributes_hac />
+    </action>
+    <action>
+      <name>Refresh package identity</name>
+      <description>Resolve package keys and canonical repositories</description>
+      <type>SQL</type>
+      <attributes />
+      <sql>SELECT mdm.refresh_package_identity();</sql>
+      <useVariableSubstitution>N</useVariableSubstitution>
+      <sqlfromfile>N</sqlfromfile>
+      <sqlfilename />
+      <sendOneStatement>Y</sendOneStatement>
+      <connection>lab-postgres</connection>
+      <parallel>N</parallel>
+      <xloc>224</xloc>
+      <yloc>96</yloc>
+      <attributes_hac />
+    </action>
+    <action>
+      <name>Refresh vulnerability identity</name>
+      <description>Merge OSV IDs and aliases into canonical vulnerability keys</description>
+      <type>SQL</type>
+      <attributes />
+      <sql>SELECT mdm.refresh_vuln_identity();</sql>
+      <useVariableSubstitution>N</useVariableSubstitution>
+      <sqlfromfile>N</sqlfromfile>
+      <sqlfilename />
+      <sendOneStatement>Y</sendOneStatement>
+      <connection>lab-postgres</connection>
+      <parallel>N</parallel>
+      <xloc>400</xloc>
+      <yloc>96</yloc>
+      <attributes_hac />
+    </action>
+    <action>
+      <name>Success</name>
+      <description></description>
+      <type>SUCCESS</type>
+      <attributes />
+      <parallel>N</parallel>
+      <xloc>576</xloc>
+      <yloc>96</yloc>
+      <attributes_hac />
+    </action>
+  </actions>
+  <hops>
+    <hop>
+      <from>Start</from>
+      <to>Refresh package identity</to>
+      <enabled>Y</enabled>
+      <evaluation>Y</evaluation>
+      <unconditional>Y</unconditional>
+    </hop>
+    <hop>
+      <from>Refresh package identity</from>
+      <to>Refresh vulnerability identity</to>
+      <enabled>Y</enabled>
+      <evaluation>Y</evaluation>
+      <unconditional>N</unconditional>
+    </hop>
+    <hop>
+      <from>Refresh vulnerability identity</from>
+      <to>Success</to>
+      <enabled>Y</enabled>
+      <evaluation>Y</evaluation>
+      <unconditional>N</unconditional>
+    </hop>
+  </hops>
+  <notepads />
+  <attributes />
+</workflow>
