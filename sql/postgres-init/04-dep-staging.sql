@@ -59,6 +59,9 @@ CREATE TABLE IF NOT EXISTS stg.manifest_dependency (
   manifest_file text, manifest_sha256 text,
   source_response_id bigint, loaded_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (project_id, package_key));
+-- Context from the lockfile; the G1 sample manifests list direct runtime dependencies only, hence the defaults
+ALTER TABLE stg.manifest_dependency ADD COLUMN IF NOT EXISTS is_dev    boolean NOT NULL DEFAULT false;
+ALTER TABLE stg.manifest_dependency ADD COLUMN IF NOT EXISTS is_direct boolean NOT NULL DEFAULT true;
 
 -- SRC-02 PyPI
 CREATE TABLE IF NOT EXISTS stg.pypi_package (
@@ -563,6 +566,17 @@ BEGIN
   PERFORM dq.record(p_run, 'DQ-LIC-01', 'registry packages', c, f);
 
   RETURN crit;
+END $$;
+
+-- Gate for wf_04: called after dq.run_checks committed its evidence.
+-- reads the scorecard, so it also works when the check and the gate are separate statements.
+CREATE OR REPLACE FUNCTION dq.assert_gate(p_run text) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE msg text;
+BEGIN
+  SELECT string_agg(s.rule_id || ': ' || (s.checked_rows - s.passed_rows) || ' of ' || s.checked_rows || ' failed', '; ' ORDER BY s.rule_id) INTO msg
+  FROM dq.scorecard s JOIN dq.rule_catalog r USING (rule_id)
+  WHERE s.run_id = p_run AND r.severity = 'CRITICAL' AND r.status = 'ACTIVE' AND s.passed_rows < s.checked_rows;
+  IF msg IS NOT NULL THEN RAISE EXCEPTION 'DQ quality gate failed (%): %', p_run, msg; END IF;
 END $$;
 
 -- ================================================================ RECONCILIATION

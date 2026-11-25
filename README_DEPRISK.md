@@ -129,6 +129,26 @@ Token: `.env` `GITHUB_TOKEN` → `HOP_OPTIONS -DGITHUB_TOKEN` → Hop *Get varia
 Crosswalk setelah GitHub: `node-fetch` = RESOLVED_BY_GITHUB, `minimist` = CONFLICT (deps.dev menunjuk `substack/minimist` yang 404; registry `minimistjs/minimist` terkonfirmasi).
 Belum: `wf_01_repo_to_raw_manifest` (baca file manifest asli).
 
+## 4c. Staging → mart → semantic (G5)
+
+| Workflow | Isi |
+| --- | --- |
+| `wf_04_dq_quality_gate.hwf` | `dq.run_checks` (bukti di-commit dulu) → `dq.assert_gate` (gagal bila ada CRITICAL) |
+| `wf_05_stg_to_mart.hwf` | `mart.refresh_dims` → `pl_05_dim_package_scd2.hpl` (Dimension lookup/update, SCD2 lisensi + repo) → `mart.refresh_facts` (satu tanggal snapshot) |
+| `wf_06_reconcile.hwf` | REC sumber ↔ sumber → REC-ROW-01/REC-SUM-01 (stg ↔ mart) → freshness → gagal bila ada selisih mart yang tidak dijelaskan |
+
+```bash
+for w in wf_02_raw_to_stg wf_03_stg_to_mdm wf_04_dq_quality_gate wf_05_stg_to_mart wf_06_reconcile; do
+  hop-run -j capstone-local -e docker-local -r local \
+    -f /config/workspace/hop-project/workflows/$w.hwf -p RUN_ID=DEMO-1 || break
+done
+python /config/workspace/python/verify_kpis.py     # KPI-01/03/06 dihitung ulang dari raw JSON
+```
+
+`SNAPSHOT_DATE=YYYY-MM-DD` opsional (kosong = hari ini). Tanggal lampau dibangun dari staging saat ini, bukan histori asli.
+Jejak: `ops.pipeline_runs` (status per workflow), `ops.step_log` (baris masuk/keluar/ditolak, durasi, versi data per langkah), `ops.freshness_log`.
+Uji otomatis di database sementara: `bash tests/run_mart_tests.sh` (hasil: `docs/evidence/EV-G5-01_mart_tests.txt`).
+
 ## 5. Checklist bukti G2
 
 | ID | Bukti | File | Status |

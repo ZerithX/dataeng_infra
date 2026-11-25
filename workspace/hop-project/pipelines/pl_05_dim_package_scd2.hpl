@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<pipeline>
+  <info>
+    <name>pl_05_dim_package_scd2</name>
+    <name_sync_with_filename>Y</name_sync_with_filename>
+    <description>DepRisk: dim_package, SCD Type 2 on licence and canonical repository</description>
+    <extended_description>Reads mart.v_package_in and lets Hop's Dimension lookup/update keep the history: a changed licence or repository closes the current version and opens a new one from SNAPSHOT_DATE; purl and ecosystem are corrected in all versions (punch through). The row package_sk 0 (UNKNOWN) is created by 05-dep-mart.sql. Prepared with AI assistance (Claude); reviewed and owned by the group.</extended_description>
+    <pipeline_version>0.1</pipeline_version>
+    <pipeline_type>Normal</pipeline_type>
+    <parameters>
+      <parameter>
+        <name>RUN_ID</name>
+        <default_value>MANUAL</default_value>
+        <description>Run id (Airflow run_id)</description>
+      </parameter>
+      <parameter>
+        <name>SNAPSHOT_DATE</name>
+        <default_value></default_value>
+        <description>Snapshot date YYYY-MM-DD; empty = today (Asia/Jakarta). A past date is rebuilt from current staging.</description>
+      </parameter>
+    </parameters>
+    <capture_transform_performance>N</capture_transform_performance>
+    <transform_performance_capturing_delay>1000</transform_performance_capturing_delay>
+    <transform_performance_capturing_size_limit>100</transform_performance_capturing_size_limit>
+    <created_user>-</created_user>
+    <created_date>2026/11/25 18:00:00.000</created_date>
+    <modified_user>-</modified_user>
+    <modified_date>2026/11/25 18:00:00.000</modified_date>
+  </info>
+  <notepads />
+  <transform>
+    <name>Packages</name>
+    <type>TableInput</type>
+    <description>Current package attributes from mdm and the registries</description>
+    <distribute>Y</distribute>
+    <custom_distribution />
+    <copies>1</copies>
+    <partitioning>
+      <method>none</method>
+      <schema_name />
+    </partitioning>
+    <connection>lab-postgres</connection>
+    <execute_each_row>N</execute_each_row>
+    <limit>0</limit>
+    <sql>SELECT package_bk, ecosystem_sk, purl, license, repo_key,
+       mart.snapshot_date('${SNAPSHOT_DATE}')::timestamp AS snapshot_date
+FROM mart.v_package_in
+ORDER BY package_bk</sql>
+    <variables_active>Y</variables_active>
+    <attributes />
+    <GUI>
+      <xloc>96</xloc>
+      <yloc>112</yloc>
+    </GUI>
+  </transform>
+  <transform>
+    <name>dim_package (SCD2)</name>
+    <type>DimensionLookup</type>
+    <description>New version when license or repo_key changes</description>
+    <distribute>Y</distribute>
+    <custom_distribution />
+    <copies>1</copies>
+    <partitioning>
+      <method>none</method>
+      <schema_name />
+    </partitioning>
+    <schema>mart</schema>
+    <table>dim_package</table>
+    <connection>lab-postgres</connection>
+    <commit>100</commit>
+    <update>Y</update>
+    <fields>
+      <key>
+        <name>package_bk</name>
+        <lookup>package_bk</lookup>
+      </key>
+      <date>
+        <name>snapshot_date</name>
+        <from>valid_from</from>
+        <to>valid_to</to>
+      </date>
+      <field>
+        <name>ecosystem_sk</name>
+        <lookup>ecosystem_sk</lookup>
+        <update>Punch through</update>
+      </field>
+      <field>
+        <name>purl</name>
+        <lookup>purl</lookup>
+        <update>Punch through</update>
+      </field>
+      <field>
+        <name>license</name>
+        <lookup>license</lookup>
+        <update>Insert</update>
+      </field>
+      <field>
+        <name>repo_key</name>
+        <lookup>repo_key</lookup>
+        <update>Insert</update>
+      </field>
+      <field>
+        <name />
+        <lookup>is_current</lookup>
+        <update>LastVersion</update>
+      </field>
+      <return>
+        <name>package_sk</name>
+        <rename />
+        <creation_method>sequence</creation_method>
+        <use_autoinc>N</use_autoinc>
+        <version>version</version>
+      </return>
+    </fields>
+    <sequence>dim_package_package_sk_seq</sequence>
+    <min_year>1900</min_year>
+    <max_year>2199</max_year>
+    <cache_size>5000</cache_size>
+    <preload_cache>N</preload_cache>
+    <use_start_date_alternative>N</use_start_date_alternative>
+    <start_date_alternative>none</start_date_alternative>
+    <start_date_field_name />
+    <useBatch>N</useBatch>
+    <attributes />
+    <GUI>
+      <xloc>336</xloc>
+      <yloc>112</yloc>
+    </GUI>
+  </transform>
+  <order>
+    <hop>
+      <from>Packages</from>
+      <to>dim_package (SCD2)</to>
+      <enabled>Y</enabled>
+    </hop>
+  </order>
+  <attributes />
+</pipeline>

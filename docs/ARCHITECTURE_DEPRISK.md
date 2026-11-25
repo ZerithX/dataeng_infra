@@ -62,6 +62,12 @@ Retries live in Airflow only (2 retries, 5 minutes apart). The load log is writt
 - **Rationale:** the course is built on Hop; metadata-driven ingestion keeps one generic workflow for all endpoints.
 - **Consequences:** if the OSV batch POST or pagination proves impractical in Hop, a Python task may replace that single step, with instructor approval, documented as ADR-05a.
 
+### ADR-06 — SCD2 in Hop, the other mart loads in SQL
+- **Decision:** `dim_package` (licence, canonical repository) is loaded by Hop's *Dimension lookup/update* as SCD Type 2; other dimensions are Type 1 and facts are periodic snapshots, loaded by SQL functions and replaced per snapshot date.
+- **Alternatives:** SCD2 in SQL (`MERGE`); full-history facts; everything in Hop transforms.
+- **Rationale:** the standard transform handles version, validity and current flag visibly in the course tool; the facts need set operations over JSON-derived staging, where SQL is shorter and testable.
+- **Consequences:** the mart keeps history only for days on which the pipeline ran; a past `SNAPSHOT_DATE` is rebuilt from current staging. Row `package_sk = 0` (UNKNOWN) is required by Hop.
+
 ## 4. Non-functional targets (proposed, to confirm at G6)
 
 | Signal | Target |

@@ -1,0 +1,293 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<workflow>
+  <name>wf_05_stg_to_mart</name>
+  <name_sync_with_filename>Y</name_sync_with_filename>
+  <description>Dependency Risk Mart: staging -&gt; star schema</description>
+  <extended_description>Dimensions (Type 1, SQL), dim_package (SCD Type 2, Hop Dimension lookup/update), then facts for one snapshot date. Idempotent: a rerun for the same date replaces that date only. semantic.* are views, so they are current as soon as the facts are. Prepared with AI assistance (Claude); reviewed and owned by the group.</extended_description>
+  <workflow_version>0.1</workflow_version>
+  <workflow_status>0</workflow_status>
+  <created_user>-</created_user>
+  <created_date>2026/11/25 18:00:00.000</created_date>
+  <modified_user>-</modified_user>
+  <modified_date>2026/11/25 18:00:00.000</modified_date>
+  <parameters>
+    <parameter>
+      <name>RUN_ID</name>
+      <default_value>MANUAL</default_value>
+      <description>Run id (Airflow run_id)</description>
+    </parameter>
+    <parameter>
+      <name>SNAPSHOT_DATE</name>
+      <default_value></default_value>
+      <description>Snapshot date YYYY-MM-DD; empty = today (Asia/Jakarta). A past date is rebuilt from current staging.</description>
+    </parameter>
+  </parameters>
+  <actions>
+    <action>
+      <name>Start</name>
+      <description />
+      <type>SPECIAL</type>
+      <attributes />
+      <repeat>N</repeat>
+      <schedulerType>0</schedulerType>
+      <intervalSeconds>0</intervalSeconds>
+      <intervalMinutes>60</intervalMinutes>
+      <hour>12</hour>
+      <minutes>0</minutes>
+      <weekDay>1</weekDay>
+      <DayOfMonth>1</DayOfMonth>
+      <parallel>N</parallel>
+      <xloc>48</xloc>
+      <yloc>96</yloc>
+      <attributes_hac />
+    </action>
+    <action>
+      <name>Log start</name>
+      <description>Open the run in ops.pipeline_runs</description>
+      <type>SQL</type>
+      <attributes />
+      <sql>SELECT ops.run_start('${RUN_ID}', 'wf_05_stg_to_mart');</sql>
+      <useVariableSubstitution>Y</useVariableSubstitution>
+      <sqlfromfile>N</sqlfromfile>
+      <sqlfilename />
+      <sendOneStatement>Y</sendOneStatement>
+      <connection>lab-postgres</connection>
+      <parallel>N</parallel>
+      <xloc>224</xloc>
+      <yloc>96</yloc>
+      <attributes_hac />
+    </action>
+    <action>
+      <name>Refresh dimensions</name>
+      <description>dim_date, ecosystem, project, package_version, vulnerability, repo</description>
+      <type>SQL</type>
+      <attributes />
+      <sql>SELECT * FROM mart.refresh_dims('${RUN_ID}');</sql>
+      <useVariableSubstitution>Y</useVariableSubstitution>
+      <sqlfromfile>N</sqlfromfile>
+      <sqlfilename />
+      <sendOneStatement>Y</sendOneStatement>
+      <connection>lab-postgres</connection>
+      <parallel>N</parallel>
+      <xloc>400</xloc>
+      <yloc>96</yloc>
+      <attributes_hac />
+    </action>
+    <action>
+      <name>pl_05_dim_package_scd2.hpl</name>
+      <description>dim_package, SCD Type 2 on licence and repository</description>
+      <type>PIPELINE</type>
+      <attributes />
+      <filename>${PROJECT_HOME}/pipelines/pl_05_dim_package_scd2.hpl</filename>
+      <params_from_previous>N</params_from_previous>
+      <exec_per_row>N</exec_per_row>
+      <clear_rows>N</clear_rows>
+      <clear_files>N</clear_files>
+      <set_logfile>N</set_logfile>
+      <logfile />
+      <logext />
+      <add_date>N</add_date>
+      <add_time>N</add_time>
+      <loglevel>Basic</loglevel>
+      <set_append_logfile>N</set_append_logfile>
+      <wait_until_finished>Y</wait_until_finished>
+      <create_parent_folder>N</create_parent_folder>
+      <run_configuration>local</run_configuration>
+      <parameters>
+        <pass_all_parameters>Y</pass_all_parameters>
+      </parameters>
+      <parallel>N</parallel>
+      <xloc>576</xloc>
+      <yloc>96</yloc>
+      <attributes_hac />
+    </action>
+    <action>
+      <name>Log SCD2</name>
+      <description>Row counts of the SCD2 load</description>
+      <type>SQL</type>
+      <attributes />
+      <sql>SELECT mart.log_scd2('${RUN_ID}', mart.snapshot_date('${SNAPSHOT_DATE}'));</sql>
+      <useVariableSubstitution>Y</useVariableSubstitution>
+      <sqlfromfile>N</sqlfromfile>
+      <sqlfilename />
+      <sendOneStatement>Y</sendOneStatement>
+      <connection>lab-postgres</connection>
+      <parallel>N</parallel>
+      <xloc>752</xloc>
+      <yloc>96</yloc>
+      <attributes_hac />
+    </action>
+    <action>
+      <name>Refresh facts</name>
+      <description>Replace the snapshot date in every fact</description>
+      <type>SQL</type>
+      <attributes />
+      <sql>SELECT * FROM mart.refresh_facts('${RUN_ID}', mart.snapshot_date('${SNAPSHOT_DATE}'));</sql>
+      <useVariableSubstitution>Y</useVariableSubstitution>
+      <sqlfromfile>N</sqlfromfile>
+      <sqlfilename />
+      <sendOneStatement>Y</sendOneStatement>
+      <connection>lab-postgres</connection>
+      <parallel>N</parallel>
+      <xloc>928</xloc>
+      <yloc>96</yloc>
+      <attributes_hac />
+    </action>
+    <action>
+      <name>Log success</name>
+      <description>Close the run</description>
+      <type>SQL</type>
+      <attributes />
+      <sql>SELECT ops.run_end('${RUN_ID}', 'wf_05_stg_to_mart', 'SUCCESS');</sql>
+      <useVariableSubstitution>Y</useVariableSubstitution>
+      <sqlfromfile>N</sqlfromfile>
+      <sqlfilename />
+      <sendOneStatement>Y</sendOneStatement>
+      <connection>lab-postgres</connection>
+      <parallel>N</parallel>
+      <xloc>1104</xloc>
+      <yloc>96</yloc>
+      <attributes_hac />
+    </action>
+    <action>
+      <name>Success</name>
+      <description />
+      <type>SUCCESS</type>
+      <attributes />
+      <parallel>N</parallel>
+      <xloc>1280</xloc>
+      <yloc>96</yloc>
+      <attributes_hac />
+    </action>
+    <action>
+      <name>Log failure</name>
+      <description>Close the run as FAILED</description>
+      <type>SQL</type>
+      <attributes />
+      <sql>SELECT ops.run_end('${RUN_ID}', 'wf_05_stg_to_mart', 'FAILED');</sql>
+      <useVariableSubstitution>Y</useVariableSubstitution>
+      <sqlfromfile>N</sqlfromfile>
+      <sqlfilename />
+      <sendOneStatement>Y</sendOneStatement>
+      <connection>lab-postgres</connection>
+      <parallel>N</parallel>
+      <xloc>400</xloc>
+      <yloc>272</yloc>
+      <attributes_hac />
+    </action>
+    <action>
+      <name>Abort</name>
+      <description>Mark the run as failed for Airflow</description>
+      <type>ABORT</type>
+      <attributes />
+      <message>wf_05_stg_to_mart failed for ${RUN_ID}; see the log above</message>
+      <always_log_rows>N</always_log_rows>
+      <parallel>N</parallel>
+      <xloc>576</xloc>
+      <yloc>272</yloc>
+      <attributes_hac />
+    </action>
+  </actions>
+  <hops>
+    <hop>
+      <from>Start</from>
+      <to>Log start</to>
+      <enabled>Y</enabled>
+      <evaluation>Y</evaluation>
+      <unconditional>Y</unconditional>
+    </hop>
+    <hop>
+      <from>Log start</from>
+      <to>Log failure</to>
+      <enabled>Y</enabled>
+      <evaluation>N</evaluation>
+      <unconditional>N</unconditional>
+    </hop>
+    <hop>
+      <from>Log start</from>
+      <to>Refresh dimensions</to>
+      <enabled>Y</enabled>
+      <evaluation>Y</evaluation>
+      <unconditional>N</unconditional>
+    </hop>
+    <hop>
+      <from>Refresh dimensions</from>
+      <to>Log failure</to>
+      <enabled>Y</enabled>
+      <evaluation>N</evaluation>
+      <unconditional>N</unconditional>
+    </hop>
+    <hop>
+      <from>Refresh dimensions</from>
+      <to>pl_05_dim_package_scd2.hpl</to>
+      <enabled>Y</enabled>
+      <evaluation>Y</evaluation>
+      <unconditional>N</unconditional>
+    </hop>
+    <hop>
+      <from>pl_05_dim_package_scd2.hpl</from>
+      <to>Log failure</to>
+      <enabled>Y</enabled>
+      <evaluation>N</evaluation>
+      <unconditional>N</unconditional>
+    </hop>
+    <hop>
+      <from>pl_05_dim_package_scd2.hpl</from>
+      <to>Log SCD2</to>
+      <enabled>Y</enabled>
+      <evaluation>Y</evaluation>
+      <unconditional>N</unconditional>
+    </hop>
+    <hop>
+      <from>Log SCD2</from>
+      <to>Log failure</to>
+      <enabled>Y</enabled>
+      <evaluation>N</evaluation>
+      <unconditional>N</unconditional>
+    </hop>
+    <hop>
+      <from>Log SCD2</from>
+      <to>Refresh facts</to>
+      <enabled>Y</enabled>
+      <evaluation>Y</evaluation>
+      <unconditional>N</unconditional>
+    </hop>
+    <hop>
+      <from>Refresh facts</from>
+      <to>Log failure</to>
+      <enabled>Y</enabled>
+      <evaluation>N</evaluation>
+      <unconditional>N</unconditional>
+    </hop>
+    <hop>
+      <from>Refresh facts</from>
+      <to>Log success</to>
+      <enabled>Y</enabled>
+      <evaluation>Y</evaluation>
+      <unconditional>N</unconditional>
+    </hop>
+    <hop>
+      <from>Log success</from>
+      <to>Log failure</to>
+      <enabled>Y</enabled>
+      <evaluation>N</evaluation>
+      <unconditional>N</unconditional>
+    </hop>
+    <hop>
+      <from>Log success</from>
+      <to>Success</to>
+      <enabled>Y</enabled>
+      <evaluation>Y</evaluation>
+      <unconditional>N</unconditional>
+    </hop>
+    <hop>
+      <from>Log failure</from>
+      <to>Abort</to>
+      <enabled>Y</enabled>
+      <evaluation>Y</evaluation>
+      <unconditional>Y</unconditional>
+    </hop>
+  </hops>
+  <notepads />
+  <attributes />
+</workflow>

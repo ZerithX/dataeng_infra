@@ -10,9 +10,9 @@ Workflows the group still has to build in Hop GUI (G3-G6):
   wf_01_api_to_raw_registry/_osv/_depsdev/_github.hwf  DONE  per-source workflows (OSV: querybatch POST, GitHub: token header)
   wf_02_raw_to_stg.hwf    SELECT * FROM stg.refresh_all()
   wf_03_stg_to_mdm.hwf  SELECT mdm.refresh_package_identity(), mdm.refresh_vuln_identity()
-  wf_04_dq_quality_gate.hwf    SELECT dq.run_checks('${RUN_ID}') -> failure path if CRITICAL > 0
-  wf_05_stg_to_mart.hwf       dims (SCD2 dim_package) then facts, then semantic views
-  wf_06_reconcile.hwf  SELECT ops.reconcile('${RUN_ID}') + freshness check -> evidence
+  wf_04_dq_quality_gate.hwf  DONE  dq.run_checks (evidence committed), then dq.assert_gate fails on CRITICAL
+  wf_05_stg_to_mart.hwf      DONE  dims (SCD2 dim_package in Hop) then facts; semantic.* are views
+  wf_06_reconcile.hwf        DONE  ops.reconcile, ops.reconcile_mart, freshness -> evidence
 
 Retries live HERE only (2x, 5 min apart); Hop workflows must not retry themselves.
 hop-run -p splits on commas, so list parameters use semicolons.
