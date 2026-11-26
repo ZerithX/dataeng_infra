@@ -1,0 +1,101 @@
+EV-DEPLOY-01: latest DepRisk SQL deployed to the primary labdata database
+Date: 26 November 2026 (Asia/Jakarta)
+Branch: chore/deploy-mart-sql
+Base commit: aac48d00e70f997d3207df469f52a1f695b7f040 (merged PR #3)
+Target: Docker project dep-risk-lab, service postgres, database labdata, user labuser
+RUN_ID: DEPLOY-20261126T025038Z
+Snapshot date / observation date: 2026-11-26 / 2026-11-26
+
+Pre-deployment:
+  PostgreSQL healthy, no other active queries on labdata during the readiness check.
+  Raw payloads: 431; staged dependencies: 20; package identities: 20.
+  All four fact tables: 0 rows; semantic views: 0.
+  mart.refresh_facts, mart.resolve_snapshot and ops.snapshot_context were absent.
+
+Backup:
+  Command: scripts/lab.ps1 backup (invoked with UTF-8 console output decoding)
+  Local file: backups/labdata_20261126_094739.sql (git-ignored)
+  Size: 21,854,112 bytes; strict UTF-8 decoding and dump completion marker verified.
+  SHA-256: 30f940a9540a4eab6a5d7bb55433d7ed49a9117ca13023556b01d91cd7ed3e3e
+  Restored successfully to temporary database labverify_backup_20261126024844.
+  Row counts and canonical row fingerprints matched for all 43 application tables.
+  Temporary verification database was dropped after validation.
+
+Deployment:
+  Command: powershell.exe -NoProfile -ExecutionPolicy Bypass -Command
+    '[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); & .\scripts\lab.ps1 apply-sql'
+  01-create.sql, 03-dep-core.sql, 04-dep-staging.sql, 05-dep-mart.sql, 06-dep-ingest.sql: exit 0.
+  Existing-object NOTICE messages were expected; no SQL error occurred.
+  Verified after migration: dimension/fact loaders, snapshot helpers/context, 12 catalog rules,
+  and 7 semantic views present. Raw payload count remained 431.
+
+Hop executions (same RUN_ID, explicit LAB_DB_NAME=labdata, exit 0 for all):
+  wf_02_raw_to_stg: 09:51:17-09:51:36 WIB, SUCCESS in CLI.
+  wf_03_stg_to_mdm: 09:51:50-09:51:51 WIB, SUCCESS in CLI.
+  wf_04_dq_quality_gate: 09:52:03-09:52:05 WIB, SUCCESS in CLI and ops.pipeline_runs.
+  wf_05_stg_to_mart: 09:52:17-09:52:23 WIB, SUCCESS in CLI and ops.pipeline_runs.
+    SCD2 pipeline processed 20 packages with E=0.
+    ops.pipeline_runs reports 8,068 input rows, 0 rejected across its logged steps.
+  wf_06_reconcile: 09:52:35-09:52:36 WIB, SUCCESS in CLI and ops.pipeline_runs.
+  wf_02/wf_03 currently do not create per-workflow ops.pipeline_runs rows;
+  their success is established by their CLI exit/logs and downstream verification.
+  Logged data version: raw<=1549 (max response ID, not the number of payloads).
+
+Post-deployment counts:
+  raw.api_response:                    431
+  stg.manifest_dependency:              20
+  mdm.package_identity:                 20
+  mart.dim_package:                     21 (includes UNKNOWN member)
+  mart.dim_package_version:           3768
+  mart.fact_dependency_snapshot:        20
+  mart.fact_vulnerability_exposure:    181
+  mart.fact_release:                  3768
+  mart.fact_repo_health_snapshot:       20
+  semantic views:                        7
+  semantic.v_kpi:                       18 rows (6 KPI x 3 applications)
+
+Quality and reconciliation:
+  DQ CRITICAL failed rows: 0.
+  DQ-VUL-02: severity known for 266/268 source IDs (99.25%, WARNING).
+  The other 7 evaluated DQ rules: 100% pass.
+  REC-ROW-01: 3 PASS; REC-SUM-01: 3 PASS (no unexplained stg-to-mart difference).
+  REC-VUL-01: 1 PASS; REC-REL-01: 16 PASS.
+  REC-ADV-01: 15 PASS, 1 FAIL, 4 EXCEPTION.
+    pillow 8.1.0: deps.dev 122 vs OSV 123 advisories (1 only in OSV).
+    Four Packagist dependencies: deps.dev coverage exception.
+  These source discrepancies are retained, not reclassified as full agreement.
+
+Independent raw verification (verify_kpis.py exit 0):
+  KPI     application       expected  observed  result
+  KPI-01  js-shop-web              42        42  PASS
+  KPI-01  php-admin                23        23  PASS
+  KPI-01  py-campus-app           116       116  PASS
+  KPI-03  js-shop-web           45.59     45.59  PASS
+  KPI-03  php-admin             24.42     24.42  PASS
+  KPI-03  py-campus-app         42.54     42.54  PASS
+  KPI-06  js-shop-web              21        21  PASS
+  KPI-06  php-admin                10        10  PASS
+  KPI-06  py-campus-app            70        70  PASS
+  RESULT: 9/9 comparisons matched.
+
+Other served values (implementation output, no new independent oracle for KPI-02/04/05):
+  KPI-02 median patch lag: js-shop-web 233.5 days, php-admin 161 days, py-campus-app 356 days.
+  KPI-04 repo health: js-shop-web 14.29% (7/8 covered), php-admin NULL (0/4 covered),
+                      py-campus-app 25.00% (8/8 covered).
+  KPI-05 exposures with a fix: 100.00% for each application.
+
+Serving access:
+  SET LOCAL ROLE analyst_ro; SELECT count(*) FROM semantic.v_kpi: 18 rows, success.
+  analyst_ro USAGE on semantic: true.
+  analyst_ro USAGE on raw/stg/mdm/dq/mart/ops: false.
+  This tests role-based SELECT, not password authentication or a Superset connection.
+
+Freshness and scope:
+  All 7 source systems remain BREACHED; latest successful source loads are from 19 November.
+  Ages at verification: about 164.3-167.9 hours. A new mart snapshot does not refresh raw APIs.
+  This run deploys SQL and processes existing raw data; API ingestion, native manifest reader,
+  full Airflow scheduling, KEV/EPSS enrichment and dashboard setup are separate milestones.
+  The database deployment succeeded without resetting the database or reloading raw payloads.
+  No Git commit/push is implied by this local deployment evidence.
+
+Prepared with OpenAI/OpenCode assistance; the group owns interpretation and review.
