@@ -129,6 +129,23 @@ Token: `.env` `GITHUB_TOKEN` → `HOP_OPTIONS -DGITHUB_TOKEN` → Hop *Get varia
 Crosswalk setelah GitHub: `node-fetch` = RESOLVED_BY_GITHUB, `minimist` = CONFLICT (deps.dev menunjuk `substack/minimist` yang 404; registry `minimistjs/minimist` terkonfirmasi).
 Belum: `wf_01_repo_to_raw_manifest` (baca file manifest asli).
 
+## 4b+. Sumber ke-8 dan ke-9: CISA KEV dan FIRST EPSS (WP1)
+
+| Workflow | Isi |
+| --- | --- |
+| `wf_01_api_to_raw_kev.hwf` | Workflow generik, `SOURCE_SYSTEM=KEV`: satu GET katalog penuh (CC0 1.0) |
+| `wf_01_api_to_raw_epss.hwf` | Workflow generik, `SOURCE_SYSTEM=EPSS`: CVE diambil dari advisory OSV di raw, 80 CVE per panggilan, jeda 1 s. Harus setelah OSV |
+
+```powershell
+.\scripts\lab.ps1 ingest kev
+.\scripts\lab.ps1 ingest epss
+```
+
+Staging: `stg.kev_vulnerability`, `stg.epss_score` (lewat `stg.refresh_all()`). DQ: DQ-KEV-01, DQ-EPSS-01; cakupan: REC-EPSS-01.
+Mart: `in_kev`, `epss_score` di `fact_vulnerability_exposure`; prioritas naik ke P1 (runtime) atau P2 (dev) bila ada di KEV atau EPSS >= 0,1.
+Live 26 Nov 2026: katalog 2026.11.25 (1.805 CVE), 179 dari 180 CVE punya skor (CVE-2023-5129 rejected); CVE-2023-4863 (pillow) ada di KEV.
+Atribusi dashboard/laporan: "EPSS scores: FIRST.org; Known Exploited Vulnerabilities: CISA (CC0)".
+
 ## 4c. Staging → mart → semantic (G5)
 
 | Workflow | Isi |

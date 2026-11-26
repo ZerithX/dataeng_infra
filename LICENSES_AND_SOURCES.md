@@ -4,7 +4,8 @@ This package distributes original Compose, scripts, SQL, examples and
 configuration. It does **not** redistribute font files, container image layers,
 Apache Hop binaries, vendor source code or Docker images. The sample under
 `workspace/data/dep_sample` holds public API responses: OSV/GitHub Advisory/PyPA
-and deps.dev data are CC-BY 4.0 (attribution in report and dashboard).
+and deps.dev data are CC-BY 4.0 (attribution in report and dashboard); the CISA KEV
+catalog is CC0 1.0; FIRST EPSS scores are free to use with attribution requested.
 
 All applications are downloaded by the user's Docker Engine at image-pull/build
 execution. Their project/vendor licenses apply independently:
