@@ -46,6 +46,16 @@
       "description": "DepRisk SRC-04: deps.dev /v3 versions and projects, no key"
     },
     {
+      "name": "KEV_BASE_URL",
+      "value": "https://www.cisa.gov",
+      "description": "DepRisk SRC-06: CISA KEV JSON feed, CC0 1.0"
+    },
+    {
+      "name": "EPSS_BASE_URL",
+      "value": "https://api.first.org",
+      "description": "DepRisk SRC-07: FIRST EPSS /data/v1/epss?cve=..., no key, attribution requested"
+    },
+    {
       "name": "GITHUB_API_URL",
       "value": "https://api.github.com",
       "description": "DepRisk SRC-05: GitHub REST /repos/{owner}/{repo}; token comes from env GITHUB_TOKEN, never stored here"
