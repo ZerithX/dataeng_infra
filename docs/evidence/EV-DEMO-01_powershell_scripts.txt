@@ -1,0 +1,50 @@
+EV-DEMO-01: PowerShell demo scripts verification
+Completed: 2026-11-26 (Asia/Jakarta)
+Base revision: edfdedb, with the new demo scripts and runbook in the working tree.
+Environment: Windows PowerShell, Git Bash, cached lab images, Linux containers.
+Isolated Compose project: dep-risk-demo-ps1-test, private volumes and free host ports.
+
+Static verification:
+  PASS: all 15 scripts/demo/*.ps1 files and tests/Test-DemoScripts.ps1 parsed.
+  PASS: PowerShell command blocks and local links in DEMO_PRESENTASI.md checked.
+
+Entry-point walkthrough:
+  PASS Start-Infrastructure.ps1: core services, Hop setup, status and preflight.
+  PASS Test-DatabaseReadiness.ps1: rejected empty raw; passed after input was loaded.
+  PASS Deploy-DatabaseSql.ps1: created a backup and applied SQL successfully.
+  PASS Load-SampleData.ps1: loaded the sample once; retained already-populated raw on repetition.
+  PASS Test-ProjectPackage.ps1: STATIC CHECKS PASS, missing manifest workflow still reported.
+  PASS Test-KpiVerifierUnit.ps1: 9 Python verifier unit tests passed.
+  PASS Test-AssertionHelpers.ps1: existing Bash assertion regressions passed via PowerShell.
+  PASS tests/Test-DemoScripts.ps1: 10 helper regressions passed without Docker.
+  PASS Invoke-RawToMart.ps1: wf_02 through wf_06, one saved run, all workflow exits successful.
+  PASS Show-PipelineResults.ps1: reused the run in a separate PowerShell process and working directory.
+  PASS Show-DataQuality.ps1: DQ, reconciliation, exceptions and freshness queries executed.
+  PASS Test-KpiResults.ps1: all 9 independent raw comparisons matched.
+  PASS Show-KpiResults.ps1: six metrics, application summary and P1 examples displayed.
+  PASS Test-MartIntegration.ps1: Bash integration suite returned RESULT: 29 passed, 0 failed.
+  Invoke-ApiIngestion.ps1 was syntax-checked; no live API refresh was requested during this verification.
+
+Failure and recovery checks:
+  PASS: empty raw stopped Invoke-RawToMart before Hop and saved FAILED context.
+  PASS: temporarily hiding wf_02 in the isolated fixture made the native Hop failure propagate.
+  PASS: after an older success using the same RUN_ID, that early failure was still rejected
+        by Test-KpiResults and Show-KpiResults; old DB logs did not turn it into a success.
+  PASS: restoring the fixture and retrying with the same RUN_ID recovered successfully.
+  PASS: a RUN_ID containing a quote was rejected before SQL/Hop interpolation.
+  PASS: saved context from a different Compose project was rejected.
+  PASS: an explicit valid RUN_ID selected the requested database run.
+
+State and cleanup:
+  Sample database retained 340 raw payloads, 20 dependency facts, 178 exposure facts and 18 KPI rows.
+  Semantic views: 7. The integration suite's labtest_mart_* database was removed.
+  The saved context contained run identity/status/project, not credentials.
+  Test containers, volumes and worktree were removed after the walkthrough.
+  Primary labdata remained at 431 raw / 20 dependency facts / 181 exposure facts / 18 KPI rows.
+
+Limits:
+  New PowerShell scripts were exercised on Windows; native Linux PowerShell and cold image builds
+  were not part of this run. API live calls, full Airflow execution and Superset configuration
+  remain separate milestones. The isolated sample differs from the primary deployment snapshot.
+
+Prepared with OpenAI/OpenCode assistance; the group owns final review and acceptance.
