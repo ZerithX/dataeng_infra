@@ -7,7 +7,7 @@ functions in sql/postgres-init/04-dep-staging.sql.
 Workflows the group still has to build in Hop GUI (G3-G6):
   wf_01_repo_to_raw_manifest.hwf   read manifests (requirements.txt, package.json, composer.json) -> raw
   wf_01_api_to_raw.hwf     DONE  generic GET ingestion driven by ops.v_ingest_request (param SOURCE_SYSTEM)
-  wf_01_api_to_raw_registry/_osv/_depsdev/_github.hwf  DONE  per-source workflows (OSV: querybatch POST, GitHub: token header)
+  wf_01_api_to_raw_registry/_osv/_depsdev/_github/_kev/_epss.hwf  DONE  per-source workflows (OSV: querybatch POST, GitHub: token header)
   wf_02_raw_to_stg.hwf    SELECT * FROM stg.refresh_all()
   wf_03_stg_to_mdm.hwf  SELECT mdm.refresh_package_identity(), mdm.refresh_vuln_identity()
   wf_04_dq_quality_gate.hwf  DONE  dq.run_checks (evidence committed), then dq.assert_gate fails on CRITICAL
@@ -41,7 +41,7 @@ def hop(task_id, wf, extra="", timeout_min=60):
 
 with DAG(
     dag_id="dep_risk",
-    description="Manifests + PyPI/npm/Packagist + OSV + deps.dev + GitHub -> raw -> stg -> mdm -> dq -> mart -> semantic",
+    description="Manifests + PyPI/npm/Packagist + OSV + deps.dev + GitHub + KEV + EPSS -> raw -> stg -> mdm -> dq -> mart -> semantic",
     start_date=datetime(2026, 11, 1),
     schedule="17 20 * * *",      # 20:17 UTC = 03:17 WIB daily; off the hour as Packagist asks
     catchup=False,
@@ -54,6 +54,8 @@ with DAG(
     osv = hop("ingest_osv", "wf_01_api_to_raw_osv.hwf")                  # querybatch POST + changed advisories
     depsdev = hop("ingest_depsdev", "wf_01_api_to_raw_depsdev.hwf")      # versions, then their projects
     github = hop("ingest_github", "wf_01_api_to_raw_github.hwf")          # token from .env (optional), 1 s throttle
+    kev = hop("ingest_kev", "wf_01_api_to_raw_kev.hwf")                   # one catalog file, no upstream
+    epss = hop("ingest_epss", "wf_01_api_to_raw_epss.hwf")                # CVEs come from the OSV advisories
     staging = hop("raw_to_staging", "wf_02_raw_to_stg.hwf")
     crosswalk = hop("identity_crosswalk", "wf_03_stg_to_mdm.hwf")
     quality = hop("quality_gate", "wf_04_dq_quality_gate.hwf")
@@ -62,4 +64,5 @@ with DAG(
 
     manifests >> [registry, osv]
     registry >> [depsdev, github]       # repository URLs come from the registries
-    [osv, depsdev, github] >> staging >> crosswalk >> quality >> mart >> reconcile
+    osv >> epss
+    [osv, depsdev, github, kev, epss] >> staging >> crosswalk >> quality >> mart >> reconcile

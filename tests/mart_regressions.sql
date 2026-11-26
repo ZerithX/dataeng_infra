@@ -95,4 +95,49 @@ DO $$ BEGIN
   END;
   RAISE NOTICE 'PASS: run dates survive midnight and reject conflicting parameters';
 END $$;
+
+-- KEV/EPSS raise a MODERATE/LOW vulnerability to P1 (runtime) or P2 (dev); an invalid EPSS score
+-- is caught by DQ-EPSS-01 and never changes a priority.
+SAVEPOINT threat_priority;
+DO $$ BEGIN
+  IF mart.priority(2,false,true,NULL) <> 'P1' OR mart.priority(2,true,true,NULL) <> 'P2'
+     OR mart.priority(1,false,false,0.1) <> 'P1' OR mart.priority(1,false,false,0.099) <> 'P3'
+     OR mart.priority(0,true,NULL,NULL) <> 'P4' OR mart.priority(3,false,false,0) <> 'P1' THEN
+    RAISE EXCEPTION 'Priority matrix with KEV/EPSS is wrong';
+  END IF;
+  RAISE NOTICE 'PASS: priority matrix with KEV and EPSS (6 cases)';
+END $$;
+-- CVE-2020-28500 (lodash, MODERATE) gets EPSS 0.5; CVE-2020-15168 (node-fetch, LOW) is put into KEV
+DELETE FROM stg.epss_score WHERE cve_id IN ('CVE-2020-28500','CVE-2020-15168');
+INSERT INTO stg.epss_score (cve_id, epss_raw, percentile_raw, epss, percentile, score_date)
+VALUES ('CVE-2020-28500','0.5','0.9',0.5,0.9,current_date);
+INSERT INTO stg.kev_vulnerability (cve_id, vulnerability_name, date_added) VALUES ('CVE-2020-15168','test fixture',current_date)
+ON CONFLICT (cve_id) DO NOTHING;
+SELECT * FROM mart.refresh_facts('REG-THREAT', current_date-1);
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM semantic.v_fix_queue WHERE vuln_key='CVE-2020-28500' AND priority='P1' AND raised_by='EPSS' AND severity='MODERATE') THEN
+    RAISE EXCEPTION 'EPSS >= 0.1 did not raise a MODERATE vulnerability to P1';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM semantic.v_fix_queue WHERE vuln_key='CVE-2020-15168' AND priority='P1' AND raised_by='KEV' AND in_kev) THEN
+    RAISE EXCEPTION 'A KEV listing did not raise a LOW vulnerability to P1';
+  END IF;
+  IF EXISTS (SELECT 1 FROM mart.fact_vulnerability_exposure WHERE date_sk=mart.date_sk(current_date-1) AND in_kev IS NULL) THEN
+    RAISE EXCEPTION 'in_kev must be true/false once a KEV catalog is staged';
+  END IF;
+  RAISE NOTICE 'PASS: KEV and EPSS raise MODERATE/LOW exposures to P1';
+END $$;
+UPDATE stg.epss_score SET epss_raw='1.5', epss=1.5 WHERE cve_id='CVE-2020-28500';
+SELECT dq.run_checks('REG-EPSS');
+SELECT * FROM mart.refresh_facts('REG-THREAT', current_date-1);
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM dq.scorecard WHERE run_id='REG-EPSS' AND rule_id='DQ-EPSS-01' AND checked_rows - passed_rows = 1)
+     OR NOT EXISTS (SELECT 1 FROM dq.quarantine WHERE rule_id='DQ-EPSS-01' AND business_key='CVE-2020-28500') THEN
+    RAISE EXCEPTION 'DQ-EPSS-01 did not catch EPSS 1.5';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM semantic.v_fix_queue WHERE vuln_key='CVE-2020-28500' AND priority='P3' AND epss_score IS NULL) THEN
+    RAISE EXCEPTION 'An invalid EPSS score changed the priority';
+  END IF;
+  RAISE NOTICE 'PASS: invalid EPSS is quarantined and ignored';
+END $$;
+ROLLBACK TO threat_priority;
 ROLLBACK;

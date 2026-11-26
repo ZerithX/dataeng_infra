@@ -75,6 +75,8 @@ GitHub is excluded here on purpose: it runs in pl_01_api_to_raw_github.hpl, the 
          WHEN 'PACKAGIST' THEN '${PACKAGIST_BASE_URL}'
          WHEN 'OSV'       THEN '${OSV_BASE_URL}'
          WHEN 'DEPSDEV'   THEN '${DEPSDEV_BASE_URL}'
+         WHEN 'KEV'       THEN '${KEV_BASE_URL}'
+         WHEN 'EPSS'      THEN '${EPSS_BASE_URL}'
        END || r.url_path AS request_url,
        r.delay_ms,
        '${DEP_USER_AGENT}' AS user_agent

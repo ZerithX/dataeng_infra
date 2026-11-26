@@ -46,8 +46,8 @@ must docker compose exec -T postgres psql -q -U labuser -d postgres -v ON_ERROR_
 CREATED=1
 must apply_sql
 
-check_value TEST-04 'Sample loaded for the first time' '340 payloads read, 340 new rows in raw.api_response' load
-check_value TEST-04 'Second load inserts nothing' '340 payloads read, 0 new rows in raw.api_response' load
+check_value TEST-04 'Sample loaded for the first time' '344 payloads read, 344 new rows in raw.api_response' load
+check_value TEST-04 'Second load inserts nothing' '344 payloads read, 0 new rows in raw.api_response' load
 # Use yesterday for the first facts; the later licence change is observed today.
 DAY=$(val 'SELECT current_date - 1')
 TODAY=$(val 'SELECT current_date')
@@ -60,6 +60,12 @@ check_value TEST-05 'Advisory cross-check' 'REC-ADV-01 EXCEPTION 4; REC-ADV-01 F
 check_value TEST-05 'Alias merge' '265 -> 178' val "SELECT expected || ' -> ' || actual FROM ops.reconciliation WHERE run_id='T1' AND check_id='REC-VUL-01'"
 check_value REC-01 'Staging = mart, nothing unexplained' '' val "$REC 'T1'"
 check_exit KPI 'Complete KPI-01/03/06 matrix equals the recomputation from raw JSON' 0 verify
+check_value TEST-18 'KEV catalog and EPSS scores staged, DQ-KEV-01/DQ-EPSS-01 pass' '1805 1805 179 179' \
+  val "SELECT string_agg(checked_rows || ' ' || passed_rows, ' ' ORDER BY rule_id DESC) FROM dq.scorecard WHERE run_id='T1' AND rule_id IN ('DQ-KEV-01','DQ-EPSS-01')"
+check_value TEST-18 'Known exploited CVE-2023-4863 (pillow) is flagged in the mart' 't' \
+  val "SELECT bool_and(in_kev) FROM semantic.v_fix_queue WHERE vuln_key='CVE-2023-4863'"
+check_value TEST-18 'EPSS coverage: the unscored CVE is the rejected CVE-2023-5129' 'EXCEPTION not scored: CVE-2023-5129' \
+  val "SELECT status || ' ' || note FROM ops.reconciliation WHERE run_id='T1' AND check_id='REC-EPSS-01'"
 
 check_queries TEST-09 'pillow: semantic queue = distinct CVE/ids in staging' \
   "SELECT count(DISTINCT COALESCE((SELECT min(a.alias) FROM stg.osv_alias a WHERE a.vuln_id=e.vuln_id AND a.alias LIKE 'CVE-%'), e.vuln_id)) FROM stg.osv_exposure e WHERE package_key='PYPI:pillow'" \
@@ -89,7 +95,7 @@ must runs T4 "$EXTRA" wf_04_dq_quality_gate wf_05_stg_to_mart wf_06_reconcile
 check_value TEST-14 'Recovery restores the facts' "$before" val "$COUNTS"
 
 # SQL regression fixtures are rolled back inside their own transaction.
-check_exit REG-SQL 'NULL dates, duplicate releases, prerelease fixes and run dates' 0 \
+check_exit REG-SQL 'NULL dates, duplicate releases, prerelease fixes, run dates, KEV/EPSS priority' 0 \
   psql_ -q < tests/mart_regressions.sql
 
 must psql_ -q -c "UPDATE stg.npm_package SET license='Apache-2.0' WHERE package_key='NPM:axios'"

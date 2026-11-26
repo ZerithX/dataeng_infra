@@ -132,6 +132,19 @@ WITH dep AS (            -- every dependency in the latest manifests
     WHERE r.source_system = 'DEPSDEV' AND r.endpoint = 'version' AND rp->>'relationType' = 'SOURCE_REPO'
   ) g
   WHERE g.repo ~ '^[a-z0-9_.-]+/[a-z0-9_.-]+$'
+  UNION
+  -- SRC-06 KEV: the whole catalog, one request per run
+  SELECT 'KEV', 'catalog', 'catalog', '{}'::jsonb
+  UNION
+  -- SRC-07 EPSS: CVEs named by the OSV advisories in raw (own id or alias), 80 per call so the
+  -- cve parameter stays below its 2000-character limit; key = first..last CVE of the batch
+  SELECT 'EPSS', 'scores', min(cve) || '..' || max(cve), jsonb_build_object('cves', string_agg(cve, ',' ORDER BY cve))
+  FROM (SELECT cve, (row_number() OVER (ORDER BY cve) - 1) / 80 AS batch
+        FROM (SELECT DISTINCT c AS cve
+              FROM raw.v_api_response_latest o
+              CROSS JOIN LATERAL (SELECT o.payload->>'id' UNION ALL SELECT jsonb_array_elements_text(COALESCE(o.payload->'aliases', '[]'))) x(c)
+              WHERE o.source_system = 'OSV' AND o.endpoint = 'vuln' AND c ~ '^CVE-\d{4}-\d{4,}$') cves) b
+  GROUP BY batch
 )
 SELECT r.source_system, r.endpoint, r.request_key,
        ops.fill_template(regexp_replace(e.url_template, '^\$\{[A-Z_]+\}', ''), r.p) AS url_path,
