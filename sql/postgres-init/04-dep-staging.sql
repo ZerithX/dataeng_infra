@@ -9,6 +9,12 @@
 -- =====================================================================
 
 -- ---------------------------------------------------------------- helpers
+-- Safe casts: a malformed source value becomes NULL and is caught by a DQ rule, instead of failing the load
+CREATE OR REPLACE FUNCTION ops.try_numeric(t text) RETURNS numeric LANGUAGE plpgsql IMMUTABLE AS $$
+BEGIN RETURN t::numeric; EXCEPTION WHEN others THEN RETURN NULL; END $$;
+CREATE OR REPLACE FUNCTION ops.try_date(t text) RETURNS date LANGUAGE plpgsql IMMUTABLE AS $$
+BEGIN RETURN t::date; EXCEPTION WHEN others THEN RETURN NULL; END $$;
+
 CREATE OR REPLACE FUNCTION stg.norm_pypi(n text) RETURNS text LANGUAGE sql IMMUTABLE AS
 $$ SELECT lower(regexp_replace(n, '[-_.]+', '-', 'g')) $$;            -- PEP 503: Flask_Login -> flask-login
 
@@ -155,6 +161,17 @@ CREATE TABLE IF NOT EXISTS stg.github_repo (
   repo_key_requested text PRIMARY KEY, full_name text, moved boolean, archived boolean, is_fork boolean,
   pushed_at_utc timestamptz, created_at_utc timestamptz, stars int, forks int, open_issues int,
   license_spdx text, default_branch text, http_status int,
+  source_response_id bigint, loaded_at timestamptz NOT NULL DEFAULT now());
+
+-- SRC-06 CISA KEV: one row per CVE in the latest catalog
+CREATE TABLE IF NOT EXISTS stg.kev_vulnerability (
+  cve_id text PRIMARY KEY, vendor_project text, product text, vulnerability_name text,
+  date_added date, due_date date, known_ransomware text, cwes text[], catalog_version text,
+  source_response_id bigint, loaded_at timestamptz NOT NULL DEFAULT now());
+
+-- SRC-07 FIRST EPSS: latest score per CVE (scores change daily; raw keeps every distinct response)
+CREATE TABLE IF NOT EXISTS stg.epss_score (
+  cve_id text PRIMARY KEY, epss_raw text, percentile_raw text, epss numeric, percentile numeric, score_date date,
   source_response_id bigint, loaded_at timestamptz NOT NULL DEFAULT now());
 
 -- ================================================================ REFRESH FUNCTIONS
@@ -397,10 +414,54 @@ BEGIN
   GET DIAGNOSTICS n = ROW_COUNT; RETURN n;
 END $$;
 
+-- KEV is a full catalog: entries missing from the latest catalog are removed (CISA rarely withdraws one)
+CREATE OR REPLACE FUNCTION stg.refresh_kev() RETURNS int LANGUAGE plpgsql AS $$
+DECLARE n int; total int := 0; latest raw.api_response%ROWTYPE;
+BEGIN
+  SELECT * INTO latest FROM raw.v_api_response_latest WHERE source_system = 'KEV' AND endpoint = 'catalog';
+  IF NOT FOUND THEN RETURN 0; END IF;
+  INSERT INTO stg.kev_vulnerability AS t (cve_id, vendor_project, product, vulnerability_name, date_added, due_date,
+         known_ransomware, cwes, catalog_version, source_response_id)
+  SELECT DISTINCT ON (btrim(v->>'cveID')) btrim(v->>'cveID'), v->>'vendorProject', v->>'product', v->>'vulnerabilityName',
+         ops.try_date(v->>'dateAdded'), ops.try_date(v->>'dueDate'), v->>'knownRansomwareCampaignUse',
+         ARRAY(SELECT jsonb_array_elements_text(CASE jsonb_typeof(v->'cwes') WHEN 'array' THEN v->'cwes' ELSE '[]' END)),
+         latest.payload->>'catalogVersion', latest.response_id
+  FROM jsonb_array_elements(COALESCE(latest.payload->'vulnerabilities', '[]')) v
+  WHERE NULLIF(btrim(v->>'cveID'), '') IS NOT NULL
+  ORDER BY btrim(v->>'cveID'), ops.try_date(v->>'dateAdded') DESC NULLS LAST
+  ON CONFLICT (cve_id) DO UPDATE SET vendor_project = EXCLUDED.vendor_project, product = EXCLUDED.product,
+    vulnerability_name = EXCLUDED.vulnerability_name, date_added = EXCLUDED.date_added, due_date = EXCLUDED.due_date,
+    known_ransomware = EXCLUDED.known_ransomware, cwes = EXCLUDED.cwes, catalog_version = EXCLUDED.catalog_version,
+    source_response_id = EXCLUDED.source_response_id, loaded_at = now()
+  WHERE (t.date_added, t.due_date, t.known_ransomware, t.cwes, t.vulnerability_name)
+        IS DISTINCT FROM (EXCLUDED.date_added, EXCLUDED.due_date, EXCLUDED.known_ransomware, EXCLUDED.cwes, EXCLUDED.vulnerability_name);
+  GET DIAGNOSTICS n = ROW_COUNT; total := total + n;
+  DELETE FROM stg.kev_vulnerability k
+  WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(latest.payload->'vulnerabilities', '[]')) v WHERE btrim(v->>'cveID') = k.cve_id);
+  GET DIAGNOSTICS n = ROW_COUNT; RETURN total + n;
+END $$;
+
+-- EPSS: newest score date per CVE over every batch response (batches change when CVEs are added)
+CREATE OR REPLACE FUNCTION stg.refresh_epss() RETURNS int LANGUAGE plpgsql AS $$
+DECLARE n int;
+BEGIN
+  INSERT INTO stg.epss_score AS t (cve_id, epss_raw, percentile_raw, epss, percentile, score_date, source_response_id)
+  SELECT DISTINCT ON (upper(d->>'cve')) upper(d->>'cve'), d->>'epss', d->>'percentile',
+         ops.try_numeric(d->>'epss'), ops.try_numeric(d->>'percentile'), ops.try_date(COALESCE(d->>'date', d->>'created')), r.response_id
+  FROM raw.v_api_response_latest r CROSS JOIN LATERAL jsonb_array_elements(COALESCE(r.payload->'data', '[]')) d
+  WHERE r.source_system = 'EPSS' AND r.endpoint = 'scores' AND d->>'cve' IS NOT NULL
+  ORDER BY upper(d->>'cve'), ops.try_date(COALESCE(d->>'date', d->>'created')) DESC NULLS LAST, r.fetched_at DESC
+  ON CONFLICT (cve_id) DO UPDATE SET epss_raw = EXCLUDED.epss_raw, percentile_raw = EXCLUDED.percentile_raw, epss = EXCLUDED.epss,
+    percentile = EXCLUDED.percentile, score_date = EXCLUDED.score_date, source_response_id = EXCLUDED.source_response_id, loaded_at = now()
+  WHERE (t.epss_raw, t.percentile_raw, t.score_date) IS DISTINCT FROM (EXCLUDED.epss_raw, EXCLUDED.percentile_raw, EXCLUDED.score_date);
+  GET DIAGNOSTICS n = ROW_COUNT; RETURN n;
+END $$;
+
 CREATE OR REPLACE FUNCTION stg.refresh_all() RETURNS TABLE (step text, rows_changed int) LANGUAGE sql AS $$
   SELECT 'manifest', stg.refresh_manifest() UNION ALL SELECT 'pypi', stg.refresh_pypi() UNION ALL SELECT 'npm', stg.refresh_npm()
   UNION ALL SELECT 'packagist', stg.refresh_packagist() UNION ALL SELECT 'depsdev', stg.refresh_depsdev()
-  UNION ALL SELECT 'osv', stg.refresh_osv() UNION ALL SELECT 'github', stg.refresh_github() $$;
+  UNION ALL SELECT 'osv', stg.refresh_osv() UNION ALL SELECT 'github', stg.refresh_github()
+  UNION ALL SELECT 'kev', stg.refresh_kev() UNION ALL SELECT 'epss', stg.refresh_epss() $$;
 
 -- Unified release list (all registries) used by DQ-VER-01, DQ-REL-01 and libyears
 CREATE OR REPLACE VIEW stg.v_registry_release AS
@@ -568,6 +629,23 @@ BEGIN
               FROM (SELECT DISTINCT package_key FROM stg.packagist_version) p) l;
   PERFORM dq.record(p_run, 'DQ-LIC-01', 'registry packages', c, f);
 
+  -- DQ-KEV-01 well-formed CVE id in the KEV catalog
+  SELECT count(*), count(*) FILTER (WHERE cve_id !~ '^CVE-\d{4}-\d{4,}$') INTO c, f FROM stg.kev_vulnerability;
+  PERFORM dq.record(p_run, 'DQ-KEV-01', 'stg.kev_vulnerability', c, f);
+  FOR rec IN SELECT * FROM stg.kev_vulnerability WHERE cve_id !~ '^CVE-\d{4}-\d{4,}$' LOOP
+    PERFORM dq.quarantine_add(p_run, 'KEV', 'stg.kev_vulnerability', rec.cve_id, 'DQ-KEV-01', 'malformed CVE id', to_jsonb(rec));
+  END LOOP;
+
+  -- DQ-EPSS-01 score and percentile within [0, 1]
+  SELECT count(*), count(*) FILTER (WHERE epss IS NULL OR epss NOT BETWEEN 0 AND 1 OR percentile IS NULL OR percentile NOT BETWEEN 0 AND 1)
+    INTO c, f FROM stg.epss_score;
+  PERFORM dq.record(p_run, 'DQ-EPSS-01', 'stg.epss_score', c, f);
+  FOR rec IN SELECT * FROM stg.epss_score
+             WHERE epss IS NULL OR epss NOT BETWEEN 0 AND 1 OR percentile IS NULL OR percentile NOT BETWEEN 0 AND 1 LOOP
+    PERFORM dq.quarantine_add(p_run, 'EPSS', 'stg.epss_score', rec.cve_id, 'DQ-EPSS-01',
+      'epss=' || COALESCE(rec.epss_raw, 'null') || ' percentile=' || COALESCE(rec.percentile_raw, 'null'), to_jsonb(rec));
+  END LOOP;
+
   RETURN crit;
 END $$;
 
@@ -620,6 +698,17 @@ BEGIN
          CASE WHEN r.released_at_utc IS NULL THEN 'EXCEPTION' WHEN d.published_at_utc::date = r.released_at_utc::date THEN 'PASS' ELSE 'FAIL' END,
          'deps.dev ' || d.published_at_utc || ' vs registry ' || COALESCE(r.released_at_utc::text, 'none')
   FROM stg.depsdev_version d LEFT JOIN stg.v_registry_release r ON r.package_key = d.package_key AND r.version = d.version;
+
+  -- REC-EPSS-01: coverage of the CVEs behind the exposures (informational; EPSS skips reserved/rejected CVEs)
+  INSERT INTO ops.reconciliation (run_id, check_id, scope_key, expected, actual, status, note)
+  SELECT p_run, 'REC-EPSS-01', 'CVEs of exposed vulnerabilities', count(*), count(s.cve_id),
+         CASE WHEN count(*) = count(s.cve_id) THEN 'PASS' ELSE 'EXCEPTION' END,
+         'not scored: ' || COALESCE(string_agg(c.cve, ', ' ORDER BY c.cve) FILTER (WHERE s.cve_id IS NULL), 'none')
+  FROM (SELECT DISTINCT x.cve FROM stg.osv_exposure e
+        CROSS JOIN LATERAL (SELECT e.vuln_id UNION SELECT a.alias FROM stg.osv_alias a WHERE a.vuln_id = e.vuln_id) x(cve)
+        WHERE x.cve LIKE 'CVE-%') c
+  LEFT JOIN stg.epss_score s ON s.cve_id = c.cve
+  HAVING EXISTS (SELECT 1 FROM stg.epss_score);
 
   SELECT count(*) INTO n_bad FROM ops.reconciliation WHERE run_id = p_run AND status = 'FAIL';
   RETURN n_bad;

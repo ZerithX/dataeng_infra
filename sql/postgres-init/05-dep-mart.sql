@@ -266,6 +266,20 @@ LEFT JOIN LATERAL (SELECT x.released_at FROM mart.dim_package_version x
                      AND (x.version = f.fixed OR mart.version_key(x.version, split_part(f.package_key,':',1)) = mart.version_key(f.fixed, split_part(f.package_key,':',1)))
                    ORDER BY (x.version = f.fixed) DESC, x.released_at LIMIT 1) r ON true;
 
+-- Exploitation context per vulnerability key: every CVE of the merged vulnerability (its key, its OSV ids
+-- and their aliases) is looked up in KEV and EPSS. in_kev is NULL only while no KEV catalog is staged.
+CREATE OR REPLACE VIEW mart.v_vuln_threat AS
+SELECT vi.vuln_key,
+       CASE WHEN EXISTS (SELECT 1 FROM stg.kev_vulnerability) THEN bool_or(k.cve_id IS NOT NULL) END AS in_kev,
+       max(s.epss) FILTER (WHERE s.epss BETWEEN 0 AND 1) AS epss_score,
+       max(s.percentile) FILTER (WHERE s.percentile BETWEEN 0 AND 1) AS epss_percentile,
+       max(s.score_date) AS epss_date
+FROM mdm.vuln_identity vi
+CROSS JOIN LATERAL (SELECT vi.vuln_key UNION SELECT vi.vuln_id UNION SELECT a.alias FROM stg.osv_alias a WHERE a.vuln_id = vi.vuln_id) c(cve)
+LEFT JOIN stg.kev_vulnerability k ON k.cve_id = c.cve
+LEFT JOIN stg.epss_score s ON s.cve_id = c.cve
+GROUP BY vi.vuln_key;
+
 -- ------------------------------------------------------------ LOAD: DIMENSIONS (Type 1; dim_package is SCD2, loaded by Hop)
 CREATE OR REPLACE FUNCTION mart.refresh_dims(p_run text) RETURNS TABLE (dim text, rows_changed bigint) LANGUAGE plpgsql AS $$
 DECLARE t0 timestamptz; n bigint; s bigint;
@@ -359,8 +373,8 @@ BEGIN
          is_dev, is_direct, fix_available, first_fixed_version, fix_released_at, patch_lag_days, in_kev, epss_score, priority)
   SELECT dsk, pr.project_sk, pv.package_version_sk, v.vulnerability_sk, sv.severity_sk, COALESCE(p.package_sk, 0),
          d.is_dev, d.is_direct, f.first_fixed_version IS NOT NULL, f.first_fixed_version, f.fix_released_at,
-         CASE WHEN f.fix_released_at IS NOT NULL THEN GREATEST(0, p_date - f.fix_released_at) END, NULL, NULL,
-         mart.priority(sv.severity_rank, d.is_dev, NULL, NULL)
+         CASE WHEN f.fix_released_at IS NOT NULL THEN GREATEST(0, p_date - f.fix_released_at) END, t.in_kev, t.epss_score,
+         mart.priority(sv.severity_rank, d.is_dev, t.in_kev, t.epss_score)
   FROM mart.v_dependency_in d
   JOIN stg.v_exposure_unique e ON e.package_key = d.package_key AND e.version_used = d.version_used AND NOT e.all_withdrawn
   JOIN mart.dim_project pr ON pr.project_bk = d.project_id
@@ -368,7 +382,8 @@ BEGIN
   JOIN mart.dim_vulnerability v ON v.vuln_key = e.vuln_key
   JOIN mart.dim_severity sv ON sv.severity_rank = stg.sev_rank(e.severity)
   LEFT JOIN mart.dim_package p ON p.package_bk = d.package_key AND p_date >= p.valid_from AND p_date < p.valid_to
-  LEFT JOIN mart.v_first_fix f ON f.package_key = e.package_key AND f.version_used = e.version_used AND f.vuln_key = e.vuln_key;
+  LEFT JOIN mart.v_first_fix f ON f.package_key = e.package_key AND f.version_used = e.version_used AND f.vuln_key = e.vuln_key
+  LEFT JOIN mart.v_vuln_threat t ON t.vuln_key = e.vuln_key;
   GET DIAGNOSTICS n = ROW_COUNT; fact := 'fact_vulnerability_exposure'; rows_loaded := n; RETURN NEXT;
   SELECT count(*) INTO s FROM mart.v_dependency_in d JOIN stg.v_exposure_unique e
     ON e.package_key = d.package_key AND e.version_used = d.version_used;
@@ -491,7 +506,9 @@ SELECT p.project_bk AS application, d.full_date AS snapshot_date,
        count(DISTINCT e.vulnerability_sk) FILTER (WHERE NOT e.is_dev) AS unique_vulns_production,
        count(DISTINCT e.vulnerability_sk) FILTER (WHERE NOT e.is_dev AND sv.severity_rank >= 3) AS unique_high_critical_production,
        count(DISTINCT e.vulnerability_sk) AS unique_vulns_all,
-       round(100.0 * count(*) FILTER (WHERE e.fix_available) / NULLIF(count(e.vulnerability_sk), 0), 2) AS fix_available_pct
+       round(100.0 * count(*) FILTER (WHERE e.fix_available) / NULLIF(count(e.vulnerability_sk), 0), 2) AS fix_available_pct,
+       count(DISTINCT e.vulnerability_sk) FILTER (WHERE NOT e.is_dev AND e.in_kev) AS known_exploited_production,
+       count(DISTINCT e.vulnerability_sk) FILTER (WHERE NOT e.is_dev AND e.epss_score >= 0.1) AS epss_ge_10pct_production
 FROM (SELECT DISTINCT date_sk, project_sk FROM mart.fact_dependency_snapshot) s
 JOIN mart.dim_project p USING (project_sk) JOIN mart.dim_date d USING (date_sk)
 LEFT JOIN mart.fact_vulnerability_exposure e USING (date_sk, project_sk)
@@ -540,7 +557,8 @@ GROUP BY 1, 2;
 -- Work list behind KPI-06: what to upgrade first (latest snapshot of each application)
 CREATE VIEW semantic.v_fix_queue AS
 SELECT p.project_bk AS application, d.full_date AS snapshot_date, e.priority, pv.package_bk AS package, pv.version AS version_used,
-       e.first_fixed_version, e.is_direct, e.is_dev, v.vuln_key, sv.severity, e.in_kev, e.epss_score, e.patch_lag_days, v.summary
+       e.first_fixed_version, e.is_direct, e.is_dev, v.vuln_key, sv.severity, e.in_kev, e.epss_score, e.patch_lag_days, v.summary,
+       CASE WHEN e.priority = 'P1' AND sv.severity_rank < 3 THEN CASE WHEN e.in_kev THEN 'KEV' ELSE 'EPSS' END END AS raised_by
 FROM mart.fact_vulnerability_exposure e
 JOIN mart.dim_project p USING (project_sk) JOIN mart.dim_date d USING (date_sk)
 JOIN mart.dim_package_version pv USING (package_version_sk) JOIN mart.dim_vulnerability v USING (vulnerability_sk)
