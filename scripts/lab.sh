@@ -95,12 +95,15 @@ case "$CMD" in
     compose exec -T -u abc workbench python /config/workspace/python/load_sample_to_raw.py /config/workspace/data/dep_sample
     ;;
   ingest)
-    # lab.sh ingest [all|registry|osv|depsdev|github|kev|epss | SOURCE_SYSTEM e.g. PYPI or "PYPI;NPM"] [RUN_ID]
+    # lab.sh ingest [all|registry|osv|depsdev|github|kev|epss|manifest | SOURCE_SYSTEM e.g. PYPI or "PYPI;NPM"] [RUN_ID]
     check_ready
     src="${2:-all}"
     run="${3:-MANUAL-$(date -u +%Y%m%dT%H%M%SZ)}"
     echo "Ingest $src as RUN_ID=$run"
     case "$src" in
+      manifest)                   # lockfiles: GitHub (public apps) + workspace/data/manifests/private
+        compose exec -T -u abc workbench hop-run -j capstone-local -e docker-local -r local \
+          -f "$WF/wf_01_repo_to_raw_manifest.hwf" -p "RUN_ID=$run" ;;
       all|registry|osv|depsdev|github|kev|epss)   # per-source workflow wf_01_api_to_raw_<name>.hwf
         compose exec -T -u abc workbench hop-run -j capstone-local -e docker-local -r local \
           -f "$WF/wf_01_api_to_raw_$src.hwf" -p "RUN_ID=$run" ;;
@@ -137,7 +140,7 @@ Dependency Risk Mart lab - Linux / Git Bash
   bash scripts/lab.sh apply-sql               re-run sql/postgres-init/*.sql (existing volume)
   bash scripts/lab.sh hop-setup               register Hop project capstone-local (once)
   bash scripts/lab.sh load-sample             load the feasibility sample into raw
-  bash scripts/lab.sh ingest [all|registry|osv|depsdev|github|kev|epss|PYPI] [RUN_ID]   API -> raw (default all)
+  bash scripts/lab.sh ingest [all|registry|osv|depsdev|github|kev|epss|manifest|PYPI] [RUN_ID]   API -> raw (default all)
   bash scripts/lab.sh backup
   bash scripts/lab.sh destroy                 DESTRUCTIVE: removes all volumes (asks DELETE)
 EOF

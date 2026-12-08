@@ -5,7 +5,7 @@ Hop workflows (.hwf) under workspace/hop-project/workflows, which call the SQL
 functions in sql/postgres-init/04-dep-staging.sql.
 
 Workflows the group still has to build in Hop GUI (G3-G6):
-  wf_01_repo_to_raw_manifest.hwf   read manifests (requirements.txt, package.json, composer.json) -> raw
+  wf_01_repo_to_raw_manifest.hwf  DONE  lockfiles: public apps from GitHub (ops.app_inventory), private apps from local files
   wf_01_api_to_raw.hwf     DONE  generic GET ingestion driven by ops.v_ingest_request (param SOURCE_SYSTEM)
   wf_01_api_to_raw_registry/_osv/_depsdev/_github/_kev/_epss.hwf  DONE  per-source workflows (OSV: querybatch POST, GitHub: token header)
   wf_02_raw_to_stg.hwf    SELECT * FROM stg.refresh_all()
@@ -63,6 +63,6 @@ with DAG(
     reconcile = hop("reconcile_and_freshness", "wf_06_reconcile.hwf", extra=SNAPSHOT)
 
     manifests >> [registry, osv]
-    registry >> [depsdev, github]       # repository URLs come from the registries
+    registry >> depsdev >> github       # GitHub needs repo URLs from BOTH registries and deps.dev (ADR-04)
     osv >> epss
-    [osv, depsdev, github, kev, epss] >> staging >> crosswalk >> quality >> mart >> reconcile
+    [github, kev, epss] >> staging >> crosswalk >> quality >> mart >> reconcile

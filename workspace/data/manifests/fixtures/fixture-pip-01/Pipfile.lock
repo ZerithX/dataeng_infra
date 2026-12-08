@@ -1,0 +1,12 @@
+{
+  "_meta": { "hash": { "sha256": "fixture" }, "pipfile-spec": 6 },
+  "default": {
+    "flask": { "hashes": [], "version": "==1.1.2" },
+    "click": { "hashes": [], "version": "==7.1.2" },
+    "gitpkg": { "git": "https://github.com/a/gitpkg.git", "ref": "0123abc" }
+  },
+  "develop": {
+    "pytest": { "hashes": [], "version": "==6.0.0" },
+    "click": { "hashes": [], "version": "==7.1.2" }
+  }
+}

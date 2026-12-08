@@ -1,0 +1,5 @@
+{
+  "name": "fixture/php",
+  "require": { "php": ">=7.0.0", "laravel/framework": "5.5.*", "some/branch-only": "dev-master" },
+  "require-dev": { "phpunit/phpunit": "^6.5" }
+}

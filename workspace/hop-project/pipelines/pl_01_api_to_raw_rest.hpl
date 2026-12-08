@@ -70,6 +70,7 @@ GitHub is excluded here on purpose: it runs in pl_01_api_to_raw_github.hpl, the 
        r.endpoint,
        r.request_key,
        CASE r.source_system
+         WHEN 'MANIFEST'  THEN '${GITHUB_RAW_URL}'
          WHEN 'PYPI'      THEN '${PYPI_BASE_URL}'
          WHEN 'NPM'       THEN '${NPM_BASE_URL}'
          WHEN 'PACKAGIST' THEN '${PACKAGIST_BASE_URL}'

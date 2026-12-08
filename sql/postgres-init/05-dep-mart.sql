@@ -101,6 +101,9 @@ END $$;
 INSERT INTO mart.dim_package (package_sk, package_bk, version, valid_from, valid_to, is_current)
 VALUES (0, 'UNKNOWN', 1, '1900-01-01', '2199-12-31', true) ON CONFLICT DO NOTHING;
 
+ALTER TABLE mart.dim_project ADD COLUMN IF NOT EXISTS is_active boolean NOT NULL DEFAULT true;
+CREATE OR REPLACE VIEW mart.v_dim_project_active AS SELECT * FROM mart.dim_project WHERE is_active;
+
 -- ------------------------------------------------------------ LOAD HELPERS
 -- Ordering only: OSV still decides which versions are affected (ADR-02).
 -- Keep prerelease identifiers/serials, epochs and release components. A -1 separator
@@ -301,8 +304,16 @@ BEGIN
   INSERT INTO mart.dim_project AS t (project_bk, ecosystem, owner_role)
   SELECT project_id, min(ecosystem), 'Application owner (simulated consumer)' FROM stg.manifest_dependency GROUP BY 1
   ON CONFLICT (project_bk) DO UPDATE SET ecosystem = EXCLUDED.ecosystem WHERE t.ecosystem IS DISTINCT FROM EXCLUDED.ecosystem;
-  GET DIAGNOSTICS n = ROW_COUNT; dim := 'dim_project'; rows_changed := n; RETURN NEXT;
-  PERFORM ops.log_step(p_run, 'wf_05_stg_to_mart', 'dim_project', 'stg.manifest_dependency', 'mart.dim_project', s, n, 0, t0);
+  GET DIAGNOSTICS n = ROW_COUNT;
+  -- An application is active while it has staged dependencies; inactive ones keep their history
+  UPDATE mart.dim_project p SET is_active = x.active
+  FROM (SELECT project_bk, EXISTS (SELECT 1 FROM stg.manifest_dependency m WHERE m.project_id = d.project_bk) AS active
+        FROM mart.dim_project d) x
+  WHERE x.project_bk = p.project_bk AND p.is_active IS DISTINCT FROM x.active;
+  GET DIAGNOSTICS s = ROW_COUNT; n := n + s;
+  dim := 'dim_project'; rows_changed := n; RETURN NEXT;
+  PERFORM ops.log_step(p_run, 'wf_05_stg_to_mart', 'dim_project', 'stg.manifest_dependency', 'mart.dim_project',
+    (SELECT count(DISTINCT project_id) FROM stg.manifest_dependency), n, 0, t0);
 
   t0 := clock_timestamp();
   SELECT count(*) INTO s FROM stg.v_registry_release;
@@ -497,6 +508,7 @@ BEGIN
 END $$;
 
 -- ------------------------------------------------------------ SEMANTIC VIEWS (the only schema consumers read)
+-- Only active applications (ops.app_inventory) are shown; switched-off ones keep their facts in mart.
 DROP VIEW IF EXISTS semantic.v_kpi, semantic.v_fix_queue, semantic.v_p1_queue, semantic.v_app_vuln_exposure,
                     semantic.v_patch_lag, semantic.v_app_libyears, semantic.v_app_repo_health;
 
@@ -510,7 +522,7 @@ SELECT p.project_bk AS application, d.full_date AS snapshot_date,
        count(DISTINCT e.vulnerability_sk) FILTER (WHERE NOT e.is_dev AND e.in_kev) AS known_exploited_production,
        count(DISTINCT e.vulnerability_sk) FILTER (WHERE NOT e.is_dev AND e.epss_score >= 0.1) AS epss_ge_10pct_production
 FROM (SELECT DISTINCT date_sk, project_sk FROM mart.fact_dependency_snapshot) s
-JOIN mart.dim_project p USING (project_sk) JOIN mart.dim_date d USING (date_sk)
+JOIN mart.v_dim_project_active p USING (project_sk) JOIN mart.dim_date d USING (date_sk)
 LEFT JOIN mart.fact_vulnerability_exposure e USING (date_sk, project_sk)
 LEFT JOIN mart.dim_severity sv USING (severity_sk)
 GROUP BY 1, 2;
@@ -519,7 +531,7 @@ GROUP BY 1, 2;
 CREATE VIEW semantic.v_patch_lag AS
 SELECT p.project_bk AS application, d.full_date AS snapshot_date, count(e.patch_lag_days) AS exposures_with_fix_date,
        percentile_cont(0.5) WITHIN GROUP (ORDER BY e.patch_lag_days) AS median_patch_lag_days
-FROM mart.fact_vulnerability_exposure e JOIN mart.dim_project p USING (project_sk) JOIN mart.dim_date d USING (date_sk)
+FROM mart.fact_vulnerability_exposure e JOIN mart.v_dim_project_active p USING (project_sk) JOIN mart.dim_date d USING (date_sk)
 WHERE e.fix_available AND NOT e.is_dev GROUP BY 1, 2;
 
 -- KPI-03: libyears of direct production dependencies
@@ -527,7 +539,7 @@ CREATE VIEW semantic.v_app_libyears AS
 SELECT p.project_bk AS application, d.full_date AS snapshot_date,
        count(*) AS direct_production_dependencies, count(*) FILTER (WHERE f.libyears IS NULL) AS without_release_date,
        round(sum(f.libyears), 2) AS libyears
-FROM mart.fact_dependency_snapshot f JOIN mart.dim_project p USING (project_sk) JOIN mart.dim_date d USING (date_sk)
+FROM mart.fact_dependency_snapshot f JOIN mart.v_dim_project_active p USING (project_sk) JOIN mart.dim_date d USING (date_sk)
 WHERE NOT f.is_dev AND f.is_direct GROUP BY 1, 2;
 
 -- KPI-04: share of covered dependencies whose repository is archived or has Scorecard < 5; uncovered ones are reported, not hidden
@@ -537,7 +549,7 @@ SELECT p.project_bk AS application, d.full_date AS snapshot_date, count(*) AS de
        count(*) FILTER (WHERE h.archived OR h.scorecard_overall < 5) AS poorly_maintained,
        round(100.0 * count(*) FILTER (WHERE h.archived OR h.scorecard_overall < 5)
              / NULLIF(count(*) FILTER (WHERE h.archived OR h.scorecard_overall IS NOT NULL), 0), 2) AS poorly_maintained_pct
-FROM mart.fact_dependency_snapshot f JOIN mart.dim_project p USING (project_sk) JOIN mart.dim_date d USING (date_sk)
+FROM mart.fact_dependency_snapshot f JOIN mart.v_dim_project_active p USING (project_sk) JOIN mart.dim_date d USING (date_sk)
 JOIN mart.dim_package k USING (package_sk)
 LEFT JOIN mart.dim_repo r ON r.repo_key = k.repo_key
 LEFT JOIN mart.fact_repo_health_snapshot h ON h.repo_sk = r.repo_sk AND h.date_sk = f.date_sk
@@ -550,7 +562,7 @@ SELECT p.project_bk AS application, d.full_date AS snapshot_date,
        count(*) FILTER (WHERE e.priority = 'P1' AND e.fix_available) AS p1_pairs_with_fix,
        count(DISTINCT e.package_version_sk) FILTER (WHERE e.priority = 'P1') AS p1_packages
 FROM (SELECT DISTINCT date_sk, project_sk FROM mart.fact_dependency_snapshot) s
-JOIN mart.dim_project p USING (project_sk) JOIN mart.dim_date d USING (date_sk)
+JOIN mart.v_dim_project_active p USING (project_sk) JOIN mart.dim_date d USING (date_sk)
 LEFT JOIN mart.fact_vulnerability_exposure e USING (date_sk, project_sk)
 GROUP BY 1, 2;
 
@@ -560,7 +572,7 @@ SELECT p.project_bk AS application, d.full_date AS snapshot_date, e.priority, pv
        e.first_fixed_version, e.is_direct, e.is_dev, v.vuln_key, sv.severity, e.in_kev, e.epss_score, e.patch_lag_days, v.summary,
        CASE WHEN e.priority = 'P1' AND sv.severity_rank < 3 THEN CASE WHEN e.in_kev THEN 'KEV' ELSE 'EPSS' END END AS raised_by
 FROM mart.fact_vulnerability_exposure e
-JOIN mart.dim_project p USING (project_sk) JOIN mart.dim_date d USING (date_sk)
+JOIN mart.v_dim_project_active p USING (project_sk) JOIN mart.dim_date d USING (date_sk)
 JOIN mart.dim_package_version pv USING (package_version_sk) JOIN mart.dim_vulnerability v USING (vulnerability_sk)
 LEFT JOIN mart.dim_severity sv USING (severity_sk)
 WHERE e.date_sk = (SELECT max(x.date_sk) FROM mart.fact_dependency_snapshot x WHERE x.project_sk = e.project_sk)

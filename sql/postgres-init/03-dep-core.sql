@@ -51,7 +51,7 @@ WHERE http_status IS NULL OR http_status = 200
 ORDER BY source_system, endpoint, raw.canonical_key(source_system, request_key), fetched_at DESC, response_id DESC;
 
 -- ---------------------------------------------------------------- OPS
--- Source inventory = workbook sheet "Sources" (SRC-01..SRC-07)
+-- Source inventory = workbook sheet "Sources" (9 sources: SRC-01, SRC-02A/B/C, SRC-03..SRC-07)
 CREATE TABLE IF NOT EXISTS ops.source_inventory (
   source_id      text PRIMARY KEY,
   source_name    text NOT NULL,
@@ -64,16 +64,52 @@ CREATE TABLE IF NOT EXISTS ops.source_inventory (
   terms_status   text NOT NULL,
   update_pattern text NOT NULL
 );
+DELETE FROM ops.source_inventory WHERE source_id = 'SRC-02';
 INSERT INTO ops.source_inventory VALUES
  ('SRC-01','Application dependency manifests', ARRAY['MANIFEST'],'Files (requirements.txt, package.json, composer.json)','Application owners (group repositories)','File read; hash-based change detection','None (own repositories)','n/a','Own data','When an application changes its dependencies'),
- ('SRC-02','Package registries (PyPI JSON API, npm registry, Packagist)', ARRAY['PYPI','NPM','PACKAGIST'],'REST API, JSON','Python Software Foundation; npm, Inc.; Packagist','Read-only GET per package; User-Agent with contact (Packagist requires it)','None','PyPI 0.2 s; npm 1 s (npm crawler policy: 1 req/s or less); Packagist max 10 concurrent, avoid XX:00','PyPI Terms of Use + Acceptable Use Policy (API collection allowed, no spam use of personal data); npm Open-Source Terms + crawler policy; Packagist apidoc (User-Agent with mailto). Checked 2026-11-12','Continuous: new releases at any time'),
+ ('SRC-02A','PyPI JSON API', ARRAY['PYPI'],'REST API, JSON','Python Software Foundation','Read-only GET /pypi/{name}/json per package; User-Agent with contact','None','PyPI 0.2 s polite throttle','PyPI Terms of Use + Acceptable Use Policy (API collection allowed, no spam use of personal data). Checked 2026-11-12','Continuous: new releases at any time'),
+ ('SRC-02B','npm Registry API', ARRAY['NPM'],'REST API, JSON','npm, Inc. (GitHub)','Read-only GET /{name} per package; User-Agent with contact','None','npm 1 s (npm crawler policy: 1 req/s or less)','npm Open-Source Terms + crawler policy (1 req/s or less). Checked 2026-11-12','Continuous: new releases at any time'),
+ ('SRC-02C','Packagist p2 API', ARRAY['PACKAGIST'],'REST API, JSON','Packagist','Read-only GET /p2/{vendor}/{package}.json; User-Agent with mailto required','None','Packagist 0.2 s; max 10 concurrent; avoid XX:00','Packagist apidoc (User-Agent with mailto, avoid XX:00). Checked 2026-11-12','Continuous: new releases at any time'),
  ('SRC-03','OSV.dev vulnerability database', ARRAY['OSV'],'REST API, JSON','OSV.dev (Google open source)','POST /v1/querybatch with exact versions; GET /v1/vulns/{id}','None','Polite throttle 0.2 s','GHSA and PyPA advisory data CC-BY 4.0 (attribution in report and dashboard); NVD-derived records: see OSV data sources page. Checked 2026-11-12','Continuous; "modified" changes daily'),
  ('SRC-04','deps.dev API (Open Source Insights)', ARRAY['DEPSDEV'],'REST API, JSON','Google','Read-only GET (versions, projects)','None','Polite throttle 0.2 s','Google APIs Terms of Service; generated data CC-BY 4.0; caching expressly permitted. Checked 2026-11-12','Continuous; Scorecard refreshed periodically'),
  ('SRC-05','GitHub REST API', ARRAY['GITHUB'],'REST API, JSON','GitHub','Read-only GET /repos/{owner}/{repo}','Fine-grained token (public repositories, read-only) from .env','60 req/h without token, 5,000 req/h with token; secondary: 900 points/min, honour retry-after','GitHub Terms of Service (API terms); public repository data only; rate limits per docs.github.com. Checked 2026-11-12','Continuous; pushed_at changes on every push'),
  ('SRC-06','CISA Known Exploited Vulnerabilities (KEV) catalog', ARRAY['KEV'],'JSON feed (one file, full catalog)','Cybersecurity and Infrastructure Security Agency (CISA)','GET known_exploited_vulnerabilities.json once per run','None','One request per run','CC0 1.0 (public domain dedication, cisa.gov/sites/default/files/licenses/kev/license.txt); CISA logo and DHS seal not used. Checked 2026-11-26','Whenever CISA adds an entry, typically on US weekdays; catalogVersion identifies the release'),
  ('SRC-07','FIRST Exploit Prediction Scoring System (EPSS) API', ARRAY['EPSS'],'REST API, JSON','Forum of Incident Response and Security Teams (FIRST)','GET /data/v1/epss?cve=<comma-separated list> for the CVEs of the exposures; <= 80 CVEs per call (cve parameter max 2000 characters)','None (no registration)','No published rate limit; 1 s between calls. The API is meant for lookup, not bulk: only CVEs that affect the manifests are requested','Free of charge; attribution requested when EPSS data is used in publications or products (first.org/epss/faq). Checked 2026-11-26','Daily, shortly after 13:30 UTC; model version changes separately')
-ON CONFLICT (source_id) DO UPDATE SET rate_limit = EXCLUDED.rate_limit, terms_status = EXCLUDED.terms_status,
+ON CONFLICT (source_id) DO UPDATE SET source_name = EXCLUDED.source_name, systems = EXCLUDED.systems,
+  provider = EXCLUDED.provider, rate_limit = EXCLUDED.rate_limit, terms_status = EXCLUDED.terms_status,
   access_method = EXCLUDED.access_method;
+UPDATE ops.source_inventory SET
+  source_name = 'Application lockfiles (3 public RealWorld apps + private apps with written owner permission)',
+  system_type = 'Lockfiles: package-lock.json, Pipfile.lock + Pipfile, composer.lock + composer.json, bun.lock',
+  provider = 'gothinkster RealWorld repositories (MIT); private application owners',
+  access_method = 'Public: GET raw.githubusercontent.com at a pinned commit (ops.app_inventory). Private: Hop reads files placed in workspace/data/manifests/private (Git-ignored)',
+  authentication = 'None (public repositories); private lockfiles are copied by the permitted user, no token in the pipeline',
+  terms_status = 'Public repositories under MIT. Private application: written owner permission, including sending package names/versions to OSV, npm, deps.dev, GitHub and EPSS; pseudonym in all outputs. Checked 2026-11-26'
+WHERE source_id = 'SRC-01';
+
+-- Applications whose dependencies are analysed (SRC-01). GITHUB rows are fetched by Hop from
+-- raw.githubusercontent.com at a pinned commit; FILE applications are lockfiles placed in
+-- workspace/data/manifests/private/<app>/ (Git-ignored) and need no row here (active by default).
+-- SAMPLE rows are the G1 feasibility manifests: inactive, load_sample_to_raw.py switches them on.
+CREATE TABLE IF NOT EXISTS ops.app_inventory (
+  app_id        text PRIMARY KEY CHECK (app_id ~ '^[a-z0-9][a-z0-9-]*$'),   -- also the pseudonym shown in reports
+  source_kind   text NOT NULL CHECK (source_kind IN ('GITHUB','FILE','SAMPLE')),
+  repo          text,              -- owner/repo (GITHUB only; never a private repository)
+  ref           text,              -- commit SHA, so a rerun reads the same file
+  lockfile_path text,              -- package-lock.json | Pipfile.lock | composer.lock | bun.lock
+  manifest_path text,              -- Pipfile | composer.json: tells which dependencies are direct
+  ecosystem     text NOT NULL CHECK (ecosystem IN ('npm','PyPI','Packagist')),
+  include_dev   boolean NOT NULL DEFAULT true,
+  active        boolean NOT NULL DEFAULT true,
+  note          text);
+INSERT INTO ops.app_inventory VALUES
+ ('realworld-node','GITHUB','gothinkster/node-express-realworld-example-app','30b68e1e881462b2f4164ea09ab4c4f5699c7b0b','package-lock.json',NULL,'npm',true,true,'RealWorld Express + Prisma; lockfileVersion 3; licence MIT in package.json'),
+ ('realworld-flask','GITHUB','gothinkster/flask-realworld-example-app','4b95fb2227dfeb5dd1a45d89b2bf48630b93fd28','Pipfile.lock','Pipfile','PyPI',true,true,'RealWorld Flask; archived repository; MIT'),
+ ('realworld-laravel','GITHUB','gothinkster/laravel-realworld-example-app','e45c37c8a5f57131c9d239f1fc104c227e66b6ee','composer.lock','composer.json','Packagist',true,true,'RealWorld Laravel; archived repository; MIT'),
+ ('js-shop-web','SAMPLE',NULL,NULL,'package.json',NULL,'npm',true,false,'G1 feasibility sample (EV-G1-01)'),
+ ('py-campus-app','SAMPLE',NULL,NULL,'requirements.txt',NULL,'PyPI',true,false,'G1 feasibility sample (EV-G1-01)'),
+ ('php-admin','SAMPLE',NULL,NULL,'composer.json',NULL,'Packagist',true,false,'G1 feasibility sample (EV-G1-01)')
+ON CONFLICT (app_id) DO NOTHING;
 
 -- Metadata-driven ingestion: one row per endpoint the Hop pipeline calls
 CREATE TABLE IF NOT EXISTS ops.endpoint_registry (
@@ -98,6 +134,8 @@ INSERT INTO ops.endpoint_registry VALUES
  ('DEPSDEV','version','GET','${DEPSDEV_BASE_URL}/v3/systems/{system}/packages/{name}/versions/{version}','system/name/version',0.2,'stg.depsdev_version, stg.depsdev_version_advisory, stg.depsdev_related_project','snapshot',true),
  ('DEPSDEV','project','GET','${DEPSDEV_BASE_URL}/v3/projects/{project_id_urlencoded}','project id',0.2,'stg.depsdev_project','scorecard.date',true),
  ('GITHUB','repo','GET','${GITHUB_API_URL}/repos/{owner}/{repo}','owner/repo',1.0,'stg.github_repo','daily snapshot',true),
+ ('MANIFEST','lockfile','GET','${GITHUB_RAW_URL}/{owner}/{repo}/{ref}/{path}','app/file',1.0,'stg.manifest_dependency','commit pinned in ops.app_inventory',true),
+ ('MANIFEST','file','FILE','file://${PROJECT_HOME}/../data/manifests/private/{app}/{file}','app/file',0,'stg.manifest_dependency','sha256 of the file',true),
  ('KEV','catalog','GET','${KEV_BASE_URL}/sites/default/files/feeds/known_exploited_vulnerabilities.json','catalog',1.0,'stg.kev_vulnerability','catalogVersion',true),
  ('EPSS','scores','GET','${EPSS_BASE_URL}/data/v1/epss?cve={cves}&limit=100','first..last CVE of a batch',1.0,'stg.epss_score','score date (daily)',true)
 ON CONFLICT (source_system, endpoint) DO UPDATE SET min_interval_s = EXCLUDED.min_interval_s;
@@ -241,6 +279,8 @@ INSERT INTO dq.rule_catalog VALUES
  ('DQ-LIC-01','stg.pypi_package / stg.npm_package / stg.packagist_version','license','Completeness','Licence present, with PyPI classifier fallback','INFO','WARN','Lead C (quality)',0.95,'Licence risk (Q3 context) needs a value; jinja2 has it only in classifiers','ACTIVE'),
  ('REC-ADV-01','stg.depsdev_version_advisory vs stg.osv_exposure','advisory ids','Consistency','Advisory ids per package version: deps.dev = OSV','WARNING','EXCEPTION','Lead A (ingestion)',0.9,'Two sources must agree on which advisories affect a version; Packagist is not covered by deps.dev','ACTIVE'),
  ('REC-REL-01','stg.depsdev_version vs registry release tables','published date','Consistency','Pinned version publish date: deps.dev = registry (same day)','INFO','WARN','Lead A (ingestion)',0.95,'Checks that both sources describe the same release','DRAFT'),
+ ('DQ-MAN-01','stg.manifest_entries()','version','Validity','Lockfile entry resolves to a registry version (git, file, workspace and link entries are not checked against OSV)','WARNING','WARN','Lead A (ingestion)',0.98,'A dependency that is not on a registry cannot be matched to vulnerabilities; it is reported instead of silently dropped','ACTIVE'),
+ ('DQ-MAN-02','raw.api_response (MANIFEST)','lockfile','Completeness','Every active application with a lockfile in raw has at least one staged dependency','CRITICAL','REJECT','Lead A (ingestion)',1,'A lockfile that cannot be parsed would make an application look free of risk','ACTIVE'),
  ('DQ-KEV-01','stg.kev_vulnerability','cve_id','Validity','KEV entry has a well-formed CVE id (CVE-YYYY-NNNN+)','WARNING','QUARANTINE','Lead A (ingestion)',1,'A malformed id can never match a vulnerability, so a KEV listing would be silently lost','ACTIVE'),
  ('DQ-EPSS-01','stg.epss_score','epss, percentile','Validity','EPSS score and percentile are numbers between 0 and 1','WARNING','QUARANTINE','Lead A (ingestion)',1,'Priority P1 uses EPSS >= 0.1; an invalid score must not raise or lower a priority','ACTIVE'),
  ('REC-EPSS-01','stg.osv_alias vs stg.epss_score','cve','Coverage','CVEs of exposed vulnerabilities that EPSS returned a score for','INFO','EXCEPTION','Lead A (ingestion)',0.9,'EPSS does not score reserved or rejected CVEs; unscored CVEs fall back to severity alone','ACTIVE'),
