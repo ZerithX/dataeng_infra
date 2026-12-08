@@ -127,7 +127,7 @@ Gangguan jaringan sementara ke `api.osv.dev` (connect timeout) sudah teruji: jal
 Menambah sumber GET: cabang baru di `ops.v_ingest_request`; pipeline tidak berubah. GitHub sengaja hanya lewat `pl_01_api_to_raw_github.hpl` (satu-satunya yang boleh mengirim token).
 Token: `.env` `GITHUB_TOKEN` → `HOP_OPTIONS -DGITHUB_TOKEN` → Hop *Get variables*; tidak lewat PostgreSQL, tidak ditulis ke landing/raw. 403/429 tercatat `FAILED` dengan `ratelimit-remaining`/`retry-after`.
 Crosswalk setelah GitHub: `node-fetch` = RESOLVED_BY_GITHUB, `minimist` = CONFLICT (deps.dev menunjuk `substack/minimist` yang 404; registry `minimistjs/minimist` terkonfirmasi).
-Belum: `wf_01_repo_to_raw_manifest` (baca file manifest asli).
+Manifest asli: lihat bagian 4b++ (WP2).
 
 ## 4b+. Sumber ke-8 dan ke-9: CISA KEV dan FIRST EPSS (WP1)
 
@@ -145,6 +145,38 @@ Staging: `stg.kev_vulnerability`, `stg.epss_score` (lewat `stg.refresh_all()`). 
 Mart: `in_kev`, `epss_score` di `fact_vulnerability_exposure`; prioritas naik ke P1 (runtime) atau P2 (dev) bila ada di KEV atau EPSS >= 0,1.
 Live 26 Nov 2026: katalog 2026.11.25 (1.805 CVE), 179 dari 180 CVE punya skor (CVE-2023-5129 rejected); CVE-2023-4863 (pillow) ada di KEV.
 Atribusi dashboard/laporan: "EPSS scores: FIRST.org; Known Exploited Vulnerabilities: CISA (CC0)".
+
+## 4b++. Lockfile aplikasi asli (WP2, SRC-01)
+
+Aplikasi yang dianalisis ada di `ops.app_inventory`:
+
+| app_id | Sumber | Lockfile | Ekosistem |
+| --- | --- | --- | --- |
+| `realworld-node` | GitHub `gothinkster/node-express-realworld-example-app` @ `30b68e1` | `package-lock.json` | npm |
+| `realworld-flask` | GitHub `gothinkster/flask-realworld-example-app` @ `4b95fb2` | `Pipfile.lock` + `Pipfile` | PyPI |
+| `realworld-laravel` | GitHub `gothinkster/laravel-realworld-example-app` @ `e45c37c` | `composer.lock` + `composer.json` | Packagist |
+| `app-private-01` | File lokal `workspace/data/manifests/private/app-private-01/bun.lock` (Git-ignored) | `bun.lock` | npm |
+| `js-shop-web`, `py-campus-app`, `php-admin` | Sampel G1 (`active = false`, tetap di raw sebagai bukti G1) | — | — |
+
+```
+wf_01_repo_to_raw_manifest.hwf
+  1) wf_01_api_to_raw (SOURCE_SYSTEM=MANIFEST): GET raw.githubusercontent.com/{repo}/{sha}/{file}
+  2) pl_01_file_to_raw_manifest.hpl: baca file di MANIFEST_DIR → ops.file_landing → ops.stage_manifest_files
+  3) ops.publish_landing → raw.api_response (source MANIFEST; bun.lock dan Pipfile disimpan {"raw_text": ...})
+stg.manifest_entries()  → parser package-lock / Pipfile.lock / composer.lock / bun.lock (+ sampel G1)
+stg.refresh_manifest()  → stg.manifest_dependency (project, package, version, is_dev, is_direct); dependency usang dihapus
+```
+
+```powershell
+.\scripts\lab.ps1 ingest manifest   # lalu ingest registry/osv/depsdev/github/kev/epss, atau ingest all
+```
+
+- Aplikasi private memakai **cara B**: pemilik yang berizin menyalin `bun.lock` ke folder private; pipeline tidak memakai token dan tidak menyimpan nama repo asli. Output (mart, dashboard, laporan, screenshot) hanya memakai nama samaran.
+- `is_dev`: npm/bun dari flag `dev`/keterjangkauan dari `devDependencies`, Pipfile.lock dari bagian `develop`, composer.lock dari `packages-dev`. `is_direct`: dari `package.json`/`Pipfile`/`composer.json` (Pipfile tanpa pasangan → semua dianggap direct).
+- Entri yang bukan dari registry (git, `file:`, `workspace:`, `link:`) tidak dikirim ke OSV dan dilaporkan oleh DQ-MAN-01. Lockfile yang ada di raw tetapi tidak menghasilkan dependency = DQ-MAN-02 (CRITICAL).
+- OSV querybatch dipecah per 1.000 versi (`manifest-batch-NN`).
+- Batasan parser bun.lock: resolusi hanya `induk/nama` lalu `nama`; hoisting yang lebih dalam diperkirakan.
+- Uji: TEST-19 (ingestion file, rerun 0 baris baru), TEST-20 (hasil 4 parser pada fixture `workspace/data/manifests/fixtures`, entri non-registry, nama folder tidak sah = HTTP 422).
 
 ## 4c. Staging → mart → semantic (G5)
 

@@ -79,6 +79,12 @@ Retries live in Airflow only (2 retries, 5 minutes apart). The load log is writt
 - **Rationale:** the project needs a few hundred CVEs, which is a lookup, as FIRST asks; severity alone cannot tell which vulnerabilities are being exploited.
 - **Consequences:** EPSS depends on OSV, so the DAG runs `osv >> epss`. Rejected or reserved CVEs have no score (REC-EPSS-01 lists them). The 0.1 threshold is a group decision to confirm.
 
+### ADR-08 — Real lockfiles from an application inventory; private lockfiles as local files
+- **Decision:** the analysed applications are listed in `ops.app_inventory`. Three public RealWorld apps (Node `package-lock.json`, Flask `Pipfile.lock`, Laravel `composer.lock`) are fetched from `raw.githubusercontent.com` at a pinned commit SHA. A private application's `bun.lock` is copied by the permitted owner into the Git-ignored folder `workspace/data/manifests/private/<pseudonym>/` and read by Hop from disk ("option B"). Lockfiles, not manifests, are parsed, so every installed version is analysed with `is_dev` and `is_direct` flags.
+- **Alternatives:** (A) fetch the private repository through the GitHub API with a fine-grained token; keep the three G1 sample manifests; parse only `package.json` / `requirements.txt` ranges.
+- **Rationale:** a pinned SHA makes reruns read the same bytes; three ecosystems keep PyPI and Packagist active, so all source systems carry real data. Option B needs no token with access to a private repository and never stores the real repository name. Lockfiles give exact versions, which OSV needs.
+- **Consequences:** the private file is refreshed by hand, not on schedule. Raw stays JSONB: non-JSON lockfiles (`bun.lock`, `Pipfile`) are wrapped as `{"raw_text": ...}`. A lockfile that yields no dependency fails DQ-MAN-02 (CRITICAL); git, file and workspace entries are reported by DQ-MAN-01 instead of being sent to OSV. The G1 sample applications stay in raw with `active = false`; semantic views show active applications only.
+
 ## 4. Non-functional targets (proposed, to confirm at G6)
 
 | Signal | Target |
