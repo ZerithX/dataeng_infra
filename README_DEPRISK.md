@@ -9,7 +9,7 @@ Versi 0.1 · 12 November 2026 · disiapkan dengan bantuan AI (Claude), wajib dir
 
 | File | Isi |
 | --- | --- |
-| `sql/postgres-init/03-dep-core.sql` | `raw.api_response` (JSONB), `ops.source_inventory`, `ops.endpoint_registry` (9 endpoint), `ops.load_log`, `ops.reconciliation`, `mdm.*`, `dq.rule_catalog` (10 aturan), `dq.quarantine`, `dq.scorecard` |
+| `sql/postgres-init/03-dep-core.sql` | `raw.api_response` (JSONB), `ops.source_inventory`, `ops.endpoint_registry` (9 endpoint), `ops.load_log`, `ops.reconciliation`, `mdm.*`, `dq.rule_catalog` (12 aturan), `dq.quarantine`, `dq.scorecard` |
 | `sql/postgres-init/04-dep-staging.sql` | 19 tabel `stg.*`, fungsi refresh (idempoten), crosswalk `mdm`, `dq.run_checks()`, `ops.reconcile()`, view ekspor workbook |
 | `sql/postgres-init/05-dep-mart.sql` | Star schema: 4 fakta, 8 dimensi (SCD2 `dim_package`), role `dep_loader`, `dep_transformer`, `analyst_ro` |
 | `modules/airflow/dags/dep_risk_dag.py` | DAG harian 03:17 WIB, 10 task `hop-run`, retry 2× |
@@ -24,15 +24,14 @@ Versi 0.1 · 12 November 2026 · disiapkan dengan bantuan AI (Claude), wajib dir
 
 ## 2. Setup
 
-```powershell
-cd dep_risk_infra
-.\scripts\lab.ps1 init          # buat .env (password acak)
-# opsional: isi GITHUB_TOKEN di .env (fine-grained, public repo, read-only)
-.\scripts\lab.ps1 up core       # PostgreSQL + Workbench + CloudBeaver
-.\scripts\lab.ps1 up orchestration   # Airflow (G6)
-```
+Ikuti [README utama](README.md#1-clone-dan-buat-branch-baru): ambil `origin/main`, buat branch baru,
+lalu pilih instalasi baru atau pembaruan database existing. Folder hasil clone bernama `dataeng_infra`.
+Panduan menyediakan perintah Windows PowerShell dan Linux/Git Bash, konfigurasi `.env` per perangkat,
+backup, penerapan SQL, pemuatan sampel, workflow sampai mart, dan verifikasi.
 
-Script `sql/postgres-init/*.sql` jalan otomatis saat volume PostgreSQL pertama kali dibuat. Jika volume sudah ada: `.\scripts\lab.ps1 apply-sql` (semua script idempoten).
+SQL berjalan otomatis saat volume PostgreSQL pertama kali dibuat. Untuk volume existing, lakukan
+backup lalu `apply-sql` sesuai [panduan deployment](docs/DEPLOYMENT_DEPRISK.md).
+`GITHUB_TOKEN` opsional untuk pengambilan API live; bootstrap sampel memakai arsip yang tersedia di repo.
 
 ## 3. Profil yang dipakai
 
@@ -86,14 +85,13 @@ Clear landing → pl_01_api_to_raw_rest (Table input ops.v_ingest_request → De
 pipeline gagal di tengah → Publish partial → Abort   (retry Airflow melanjutkan sisa request)
 ```
 
-PowerShell, dari folder repo:
+Setelah menyelesaikan setup/deployment dari README, jalankan dari root repo untuk mengambil API live:
 
 ```powershell
-.\scripts\lab.ps1 up core          # ambil HOP_OPTIONS baru dari compose.yaml
-.\scripts\lab.ps1 apply-sql        # volume lama: buat objek 06 (idempoten)
-.\scripts\lab.ps1 hop-setup        # sekali
 .\scripts\lab.ps1 ingest all       # atau registry | osv | depsdev | PYPI; RUN_ID otomatis MANUAL-<waktu>
 ```
+
+Linux/Git Bash: `bash scripts/lab.sh ingest all`. Isi kontak User-Agent kelompok sesuai rencana akses sumber.
 
 Atau langsung di terminal Workbench:
 
@@ -154,14 +152,10 @@ Atribusi dashboard/laporan: "EPSS scores: FIRST.org; Known Exploited Vulnerabili
 | `wf_05_stg_to_mart.hwf` | `mart.refresh_dims` → `pl_05_dim_package_scd2.hpl` (Dimension lookup/update, SCD2 lisensi + repo) → `mart.refresh_facts` (satu tanggal snapshot) |
 | `wf_06_reconcile.hwf` | REC sumber ↔ sumber → REC-ROW-01/REC-SUM-01 (stg ↔ mart) → freshness → gagal bila ada selisih mart yang tidak dijelaskan |
 
-```bash
-run="DEMO-$(date -u +%Y%m%dT%H%M%SZ)"
-for w in wf_02_raw_to_stg wf_03_stg_to_mdm wf_04_dq_quality_gate wf_05_stg_to_mart wf_06_reconcile; do
-  hop-run -j capstone-local -e docker-local -r local \
-    -f /config/workspace/hop-project/workflows/$w.hwf -p RUN_ID="$run" || break
-done
-python /config/workspace/python/verify_kpis.py     # KPI-01/03/06 dihitung ulang dari raw JSON
-```
+Perintah host untuk menjalankan `wf_02` sampai `wf_06`, satu `RUN_ID`, dan verifikasi KPI tersedia pada
+[README langkah 4–5](README.md#4-isi-mart), lengkap untuk PowerShell dan Linux/Git Bash.
+Setiap kegagalan workflow menghentikan rangkaian. `hop-run` langsung digunakan di terminal Workbench;
+dari terminal host, gunakan `docker compose exec` seperti pada panduan tersebut.
 
 `SNAPSHOT_DATE=YYYY-MM-DD` opsional. Saat kosong, tanggal dipilih sekali pada awal run dan disimpan di
 `ops.snapshot_context`; retry dan `wf_06` dengan `RUN_ID` sama memakai tanggal yang sama, termasuk setelah
