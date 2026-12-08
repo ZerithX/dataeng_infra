@@ -1,0 +1,56 @@
+EV-DOCS-01: reproducibility verification of the deployment documentation
+Verification completed: 2026-11-26 (Asia/Jakarta)
+Branch: chore/deploy-mart-sql
+Base code revision: aac48d0; revised README/guide were read from the working tree before commit.
+Scope: README.md, README_DEPRISK.md, docs/DEPLOYMENT_DEPRISK.md.
+
+Method:
+  Extract the actual fenced commands from the revised documents.
+  Parse PowerShell examples with System.Management.Automation.Language.Parser.
+  Parse Bash examples with bash -n; resolve local Markdown links and heading anchors.
+  Create a detached test worktree with the committed application code.
+  Run the documented branch-creation and deployment commands in that worktree.
+  Use Docker project dep-risk-docs-smoke, its own volumes and free host ports.
+  Generate the test .env using the documented init command; use cached lab images.
+
+Static checks:
+  PASS: 18 relative links/heading anchors across the three documents.
+  PASS: 25 fenced PowerShell/Bash examples parsed without syntax errors.
+
+Fresh-volume walkthrough (Windows PowerShell):
+  PASS: fetch main and create the documented timestamped deployment branch.
+  PASS: init -> up core -> hop-setup -> preflight -> load-sample.
+  PASS: wf_02 -> wf_03 -> wf_04 -> wf_05 -> wf_06, using one generated RUN_ID.
+  PASS: independent verifier printed all 9 matching application/KPI comparisons.
+  PASS: per-run workflow/DQ/reconciliation/freshness SQL from the guide executed.
+  Verified state: raw 340, dependency facts 20, exposure facts 178,
+                  semantic views 7, KPI rows 18, snapshot helper present, failed workflow runs 0.
+
+Existing-volume walkthrough (Windows Git Bash):
+  Reuse the .env and populated test volume from the fresh walkthrough.
+  PASS: fetch main and create the documented Bash timestamped branch.
+  PASS: up core -> backup -> apply-sql -> hop-setup -> preflight.
+  PASS: wf_02 -> wf_06 with a new RUN_ID, independent verifier and per-run SQL.
+  PASS: all 9 independent application/KPI comparisons matched.
+  PASS: backup was nonempty, valid UTF-8 and contained the pg_dump completion marker.
+  Verified state remained: raw 340, dependency facts 20, exposure facts 178,
+                           semantic views 7, KPI rows 18, helper present, failed workflow runs 0.
+
+Cleanup:
+  Test containers, test volumes, test worktree and the two test-only Git branches removed.
+  The primary labdata counts before/after the walkthrough remained:
+    raw 431, dependency facts 20, exposure facts 181, KPI rows 18.
+
+Interpretation:
+  The documented sample bootstrap and existing-volume SQL deployment can be reproduced
+  through their actual PowerShell and Git Bash commands, including failures being checked
+  at Git/SQL/Hop/verifier boundaries.
+  Linux Bash examples passed syntax checks; runtime execution here used Git Bash on Windows
+  and Linux containers. A native Linux host and a cold Docker image build were not exercised.
+  The sample walkthrough does not fetch live APIs, implement the missing manifest workflow,
+  run the full Airflow DAG or configure a Superset dashboard.
+  preflight is an inspection aid; explicit database/KPI checks establish the result.
+  Sample counts are a fixture result, not a requirement for a live-source snapshot.
+  Backup restore validation for the primary deployment is recorded in EV-DEPLOY-01 separately.
+
+Prepared with OpenAI/OpenCode assistance; the group owns final review and acceptance.
