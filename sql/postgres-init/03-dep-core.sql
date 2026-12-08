@@ -13,7 +13,7 @@
 CREATE TABLE IF NOT EXISTS raw.api_response (
   response_id    bigserial PRIMARY KEY,
   run_id         text        NOT NULL,
-  source_system  text        NOT NULL CHECK (source_system IN ('MANIFEST','PYPI','NPM','PACKAGIST','OSV','DEPSDEV','GITHUB')),
+  source_system  text        NOT NULL CHECK (source_system IN ('MANIFEST','PYPI','NPM','PACKAGIST','OSV','DEPSDEV','GITHUB','KEV','EPSS')),
   endpoint       text        NOT NULL,     -- package | vuln | querybatch | version | project | repo | manifest
   request_key    text        NOT NULL,     -- e.g. 'requests', 'GHSA-j8r2-6x86-q33q', 'pypi/requests/2.25.1', 'psf/requests'
   request_url    text,
@@ -24,6 +24,18 @@ CREATE TABLE IF NOT EXISTS raw.api_response (
   payload_sha256 text        NOT NULL,
   UNIQUE (source_system, endpoint, request_key, payload_sha256)
 );
+-- Databases created before KEV/EPSS (26 Nov 2026): widen the source check in place
+DO $$
+DECLARE c text;
+BEGIN
+  SELECT conname INTO c FROM pg_constraint
+  WHERE conrelid = 'raw.api_response'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) LIKE '%source_system%';
+  IF c IS NOT NULL AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = c AND pg_get_constraintdef(oid) LIKE '%EPSS%') THEN
+    EXECUTE format('ALTER TABLE raw.api_response DROP CONSTRAINT %I', c);
+    ALTER TABLE raw.api_response ADD CONSTRAINT api_response_source_system_check
+      CHECK (source_system IN ('MANIFEST','PYPI','NPM','PACKAGIST','OSV','DEPSDEV','GITHUB','KEV','EPSS'));
+  END IF;
+END $$;
 CREATE INDEX IF NOT EXISTS ix_dep_raw_lookup ON raw.api_response (source_system, endpoint, request_key, fetched_at DESC);
 
 -- Registry names and GitHub repositories are case-insensitive (PyPI also treats - _ . alike, PEP 503):
@@ -39,7 +51,7 @@ WHERE http_status IS NULL OR http_status = 200
 ORDER BY source_system, endpoint, raw.canonical_key(source_system, request_key), fetched_at DESC, response_id DESC;
 
 -- ---------------------------------------------------------------- OPS
--- Source inventory = workbook sheet "Sources" (SRC-01..SRC-05)
+-- Source inventory = workbook sheet "Sources" (SRC-01..SRC-07)
 CREATE TABLE IF NOT EXISTS ops.source_inventory (
   source_id      text PRIMARY KEY,
   source_name    text NOT NULL,
@@ -57,7 +69,9 @@ INSERT INTO ops.source_inventory VALUES
  ('SRC-02','Package registries (PyPI JSON API, npm registry, Packagist)', ARRAY['PYPI','NPM','PACKAGIST'],'REST API, JSON','Python Software Foundation; npm, Inc.; Packagist','Read-only GET per package; User-Agent with contact (Packagist requires it)','None','PyPI 0.2 s; npm 1 s (npm crawler policy: 1 req/s or less); Packagist max 10 concurrent, avoid XX:00','PyPI Terms of Use + Acceptable Use Policy (API collection allowed, no spam use of personal data); npm Open-Source Terms + crawler policy; Packagist apidoc (User-Agent with mailto). Checked 2026-11-12','Continuous: new releases at any time'),
  ('SRC-03','OSV.dev vulnerability database', ARRAY['OSV'],'REST API, JSON','OSV.dev (Google open source)','POST /v1/querybatch with exact versions; GET /v1/vulns/{id}','None','Polite throttle 0.2 s','GHSA and PyPA advisory data CC-BY 4.0 (attribution in report and dashboard); NVD-derived records: see OSV data sources page. Checked 2026-11-12','Continuous; "modified" changes daily'),
  ('SRC-04','deps.dev API (Open Source Insights)', ARRAY['DEPSDEV'],'REST API, JSON','Google','Read-only GET (versions, projects)','None','Polite throttle 0.2 s','Google APIs Terms of Service; generated data CC-BY 4.0; caching expressly permitted. Checked 2026-11-12','Continuous; Scorecard refreshed periodically'),
- ('SRC-05','GitHub REST API', ARRAY['GITHUB'],'REST API, JSON','GitHub','Read-only GET /repos/{owner}/{repo}','Fine-grained token (public repositories, read-only) from .env','60 req/h without token, 5,000 req/h with token; secondary: 900 points/min, honour retry-after','GitHub Terms of Service (API terms); public repository data only; rate limits per docs.github.com. Checked 2026-11-12','Continuous; pushed_at changes on every push')
+ ('SRC-05','GitHub REST API', ARRAY['GITHUB'],'REST API, JSON','GitHub','Read-only GET /repos/{owner}/{repo}','Fine-grained token (public repositories, read-only) from .env','60 req/h without token, 5,000 req/h with token; secondary: 900 points/min, honour retry-after','GitHub Terms of Service (API terms); public repository data only; rate limits per docs.github.com. Checked 2026-11-12','Continuous; pushed_at changes on every push'),
+ ('SRC-06','CISA Known Exploited Vulnerabilities (KEV) catalog', ARRAY['KEV'],'JSON feed (one file, full catalog)','Cybersecurity and Infrastructure Security Agency (CISA)','GET known_exploited_vulnerabilities.json once per run','None','One request per run','CC0 1.0 (public domain dedication, cisa.gov/sites/default/files/licenses/kev/license.txt); CISA logo and DHS seal not used. Checked 2026-11-26','Whenever CISA adds an entry, typically on US weekdays; catalogVersion identifies the release'),
+ ('SRC-07','FIRST Exploit Prediction Scoring System (EPSS) API', ARRAY['EPSS'],'REST API, JSON','Forum of Incident Response and Security Teams (FIRST)','GET /data/v1/epss?cve=<comma-separated list> for the CVEs of the exposures; <= 80 CVEs per call (cve parameter max 2000 characters)','None (no registration)','No published rate limit; 1 s between calls. The API is meant for lookup, not bulk: only CVEs that affect the manifests are requested','Free of charge; attribution requested when EPSS data is used in publications or products (first.org/epss/faq). Checked 2026-11-26','Daily, shortly after 13:30 UTC; model version changes separately')
 ON CONFLICT (source_id) DO UPDATE SET rate_limit = EXCLUDED.rate_limit, terms_status = EXCLUDED.terms_status,
   access_method = EXCLUDED.access_method;
 
@@ -83,7 +97,9 @@ INSERT INTO ops.endpoint_registry VALUES
  ('OSV','vuln','GET','${OSV_BASE_URL}/v1/vulns/{id}','vuln id',0.2,'stg.osv_vulnerability, stg.osv_alias, stg.osv_range_event','modified',true),
  ('DEPSDEV','version','GET','${DEPSDEV_BASE_URL}/v3/systems/{system}/packages/{name}/versions/{version}','system/name/version',0.2,'stg.depsdev_version, stg.depsdev_version_advisory, stg.depsdev_related_project','snapshot',true),
  ('DEPSDEV','project','GET','${DEPSDEV_BASE_URL}/v3/projects/{project_id_urlencoded}','project id',0.2,'stg.depsdev_project','scorecard.date',true),
- ('GITHUB','repo','GET','${GITHUB_API_URL}/repos/{owner}/{repo}','owner/repo',1.0,'stg.github_repo','daily snapshot',true)
+ ('GITHUB','repo','GET','${GITHUB_API_URL}/repos/{owner}/{repo}','owner/repo',1.0,'stg.github_repo','daily snapshot',true),
+ ('KEV','catalog','GET','${KEV_BASE_URL}/sites/default/files/feeds/known_exploited_vulnerabilities.json','catalog',1.0,'stg.kev_vulnerability','catalogVersion',true),
+ ('EPSS','scores','GET','${EPSS_BASE_URL}/data/v1/epss?cve={cves}&limit=100','first..last CVE of a batch',1.0,'stg.epss_score','score date (daily)',true)
 ON CONFLICT (source_system, endpoint) DO UPDATE SET min_interval_s = EXCLUDED.min_interval_s;
 
 CREATE TABLE IF NOT EXISTS ops.load_log (
@@ -225,6 +241,9 @@ INSERT INTO dq.rule_catalog VALUES
  ('DQ-LIC-01','stg.pypi_package / stg.npm_package / stg.packagist_version','license','Completeness','Licence present, with PyPI classifier fallback','INFO','WARN','Lead C (quality)',0.95,'Licence risk (Q3 context) needs a value; jinja2 has it only in classifiers','ACTIVE'),
  ('REC-ADV-01','stg.depsdev_version_advisory vs stg.osv_exposure','advisory ids','Consistency','Advisory ids per package version: deps.dev = OSV','WARNING','EXCEPTION','Lead A (ingestion)',0.9,'Two sources must agree on which advisories affect a version; Packagist is not covered by deps.dev','ACTIVE'),
  ('REC-REL-01','stg.depsdev_version vs registry release tables','published date','Consistency','Pinned version publish date: deps.dev = registry (same day)','INFO','WARN','Lead A (ingestion)',0.95,'Checks that both sources describe the same release','DRAFT'),
+ ('DQ-KEV-01','stg.kev_vulnerability','cve_id','Validity','KEV entry has a well-formed CVE id (CVE-YYYY-NNNN+)','WARNING','QUARANTINE','Lead A (ingestion)',1,'A malformed id can never match a vulnerability, so a KEV listing would be silently lost','ACTIVE'),
+ ('DQ-EPSS-01','stg.epss_score','epss, percentile','Validity','EPSS score and percentile are numbers between 0 and 1','WARNING','QUARANTINE','Lead A (ingestion)',1,'Priority P1 uses EPSS >= 0.1; an invalid score must not raise or lower a priority','ACTIVE'),
+ ('REC-EPSS-01','stg.osv_alias vs stg.epss_score','cve','Coverage','CVEs of exposed vulnerabilities that EPSS returned a score for','INFO','EXCEPTION','Lead A (ingestion)',0.9,'EPSS does not score reserved or rejected CVEs; unscored CVEs fall back to severity alone','ACTIVE'),
  ('REC-ROW-01','stg.manifest_dependency vs mart.fact_dependency_snapshot','row count','Consistency','Staged dependencies = fact rows + quarantined rows, per application','CRITICAL','EXCEPTION','Lead D (model)',1,'No dependency may disappear between staging and the mart without a quarantine record','ACTIVE'),
  ('REC-SUM-01','stg.v_exposure_unique vs mart.fact_dependency_snapshot','unique_vulns','Consistency','Sum of unique_vulns = exposure rows in staging = exposure fact rows, per application and date','CRITICAL','EXCEPTION','Lead D (model)',1,'The additive measure behind the vulnerability KPIs must survive the load','ACTIVE')
 ON CONFLICT (rule_id) DO NOTHING;

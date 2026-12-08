@@ -17,6 +17,8 @@ The independent case itself still needs written instructor approval (G2 gate).
 | SRC-03 | OSV.dev | `POST https://api.osv.dev/v1/querybatch`, `GET /v1/vulns/{id}` | None | 0.2 s | 266 calls, 0 errors |
 | SRC-04 | deps.dev | `GET https://api.deps.dev/v3/systems/{system}/packages/{name}/versions/{version}`, `GET /v3/projects/{id}` | None | 0.2 s | 32 calls, 0 errors; no Packagist coverage |
 | SRC-05 | GitHub REST API | `GET https://api.github.com/repos/{owner}/{repo}` | Fine-grained token (optional for the sample) | 1 s; 60 req/h without token, 5,000 req/h with token; honour `retry-after` | 20 calls, 1 HTTP 404 (`substack/minimist`) |
+| SRC-06 | CISA KEV catalog | `GET https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json` | None | One request per run | 26 Nov 2026 (`WP1-LIVE-1`): 1 call, catalog 2026.11.25, 1,805 CVEs |
+| SRC-07 | FIRST EPSS API | `GET https://api.first.org/data/v1/epss?cve=<list>&limit=100` | None | 1 s; <= 80 CVEs per call (`cve` max 2,000 characters); no published rate limit | 26 Nov 2026 (`WP1-LIVE-1`): 3 calls, 179 of 180 CVEs scored |
 
 ## 2. Terms and licences (checked 12 November 2026)
 
@@ -31,6 +33,9 @@ the Authorization_Ref column of workbook sheet **Sources** carries the same summ
 | OSV.dev | Each source keeps its own licence: GitHub Advisory Database and PyPA advisory database are CC-BY 4.0 | Allowed with **attribution** in report and dashboard ("Vulnerability data: OSV.dev, GitHub Advisory Database, PyPA advisory database, CC-BY 4.0") | [OSV data sources](https://google.github.io/osv.dev/data) |
 | deps.dev | API use subject to Google APIs Terms of Service; generated data CC-BY 4.0; caching "expressly permitted" | Allowed with attribution; storing responses in raw is permitted | [google/deps.dev](https://github.com/google/deps.dev) |
 | GitHub | 60 req/h unauthenticated, 5,000 req/h with a personal token; secondary limit 900 points/min; continuing while limited "may result in the banning of your integration" | Allowed. 1 s throttle; Hop/Airflow must stop and wait on HTTP 403/429 using `retry-after` | [REST API rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) |
+
+| CISA KEV | Distributed under Creative Commons 0 1.0; reuse does not authorise use of the CISA logo or DHS seal | Allowed; no logo used. Checked 26 Nov 2026 | [KEV licence](https://www.cisa.gov/sites/default/files/licenses/kev/license.txt), [kev-data](https://github.com/cisagov/kev-data) |
+| FIRST EPSS | Free, no registration; attribution requested in publications and products; API is for lookup, bulk users should take the daily CSV | Allowed with **attribution** ("EPSS scores: FIRST.org"). Only CVEs of the exposures are requested (lookup, not bulk). Checked 26 Nov 2026 | [EPSS FAQ](https://www.first.org/epss/faq), [EPSS data](https://www.first.org/epss/data), [API](https://api.first.org/epss/) |
 
 Open point: the OSV data sources page gives no licence for NVD-derived records. Exposure KPIs use the
 GHSA/PyPA records; if NVD-only records appear, list them in the report as "licence to confirm".

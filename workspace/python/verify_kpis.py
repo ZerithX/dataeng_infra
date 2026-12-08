@@ -4,6 +4,8 @@ No staging table, SQL function or mart table is used for the expected values, so
 the pipeline cannot hide in both sides:
   - vulnerabilities are merged with union-find over ids and aliases (the mart uses mdm.vuln_key)
   - libyears come from the registry documents themselves
+  - KPI-06 raises a vulnerability to P1 when any CVE of its merged group is in the KEV catalog or has
+    EPSS >= 0.1, read from the KEV and EPSS raw responses
 The observed values are read from semantic.v_kpi (latest snapshot of each application).
 
 Inside the Workbench terminal (exit code 1 when a KPI differs):
@@ -135,6 +137,24 @@ def main():
         for i, r in sev.items():
             worst[merge.find(i)] = max(worst[merge.find(i)], r)
 
+        kev = set()
+        for _, p in latest(cur, "KEV", "catalog").values():
+            kev |= {v["cveID"].strip() for v in p.get("vulnerabilities", [])}
+        epss = {}                                       # newest score per CVE over all batch responses
+        for _, p in latest(cur, "EPSS", "scores").values():
+            for s in p.get("data", []):
+                day, cve = s.get("date") or s.get("created") or "", s["cve"].upper()
+                try:
+                    score = float(s["epss"])
+                except (TypeError, ValueError):
+                    continue
+                if 0 <= score <= 1 and day >= epss.get(cve, ("", 0))[0]:
+                    epss[cve] = (day, score)
+        exploited = defaultdict(bool)
+        for node in list(merge):
+            if node in kev or epss.get(node, ("", 0))[1] >= 0.1:
+                exploited[merge.find(node)] = True
+
         rel, newest = registry_dates(cur)
         expected = {}
         for app, deps in apps.items():
@@ -142,7 +162,7 @@ def main():
             for dep in deps:
                 groups = {merge.find(i) for i in exposed[dep] - withdrawn}
                 unique |= groups
-                p1 += sum(worst[g] >= 3 for g in groups)
+                p1 += sum(worst[g] >= 3 or exploited[g] for g in groups)
                 k, v = dep
                 if v in rel[k] and newest[k] in rel[k]:
                     years += max(0.0, (rel[k][newest[k]] - rel[k][v]).total_seconds() / 86400 / 365.25)

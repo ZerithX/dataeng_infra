@@ -1,0 +1,230 @@
+EV-WP1-01: CISA KEV and FIRST EPSS (sources 8 and 9), 2026-11-26T06:35:04Z, branch feat/kev-epss on aac48d0+uncommitted
+
+== 1. Live ingestion through Hop into labdata (second run must add 0 rows)
+  run_ref   | source_system | status  |                        message                        
+------------+---------------+---------+-------------------------------------------------------
+ WP1-LIVE-1 | KEV           | SUCCESS | 1 requests: 1 new, 0 unchanged, 0 not found, 0 failed
+ WP1-LIVE-1 | EPSS          | SUCCESS | 3 requests: 3 new, 0 unchanged, 0 not found, 0 failed
+ WP1-LIVE-2 | KEV           | SUCCESS | 1 requests: 0 new, 1 unchanged, 0 not found, 0 failed
+ WP1-LIVE-2 | EPSS          | SUCCESS | 3 requests: 0 new, 3 unchanged, 0 not found, 0 failed
+(4 rows)
+
+== 2. Staging, DQ and coverage (run WP1-E2E-1)
+ kev_rows |  catalog   | epss_rows | score_date 
+----------+------------+-----------+------------
+     1805 | 2026.11.25 |       179 | 2026-11-25
+(1 row)
+
+  rule_id   | checked_rows | passed_rows 
+------------+--------------+-------------
+ DQ-KEV-01  |         1805 |        1805
+ DQ-EPSS-01 |          179 |         179
+(2 rows)
+
+  check_id   | expected | actual |  status   |           note            
+-------------+----------+--------+-----------+---------------------------
+ REC-EPSS-01 |      180 |    179 | EXCEPTION | not scored: CVE-2023-5129
+(1 row)
+
+== 3. Exploitation context in the mart (exposures with KEV or EPSS >= 0.1)
+  application  | priority |   package   | version_used |    vuln_key    | severity | in_kev | epss_score  
+---------------+----------+-------------+--------------+----------------+----------+--------+-------------
+ js-shop-web   | P1       | NPM:lodash  | 4.17.15      | CVE-2021-23337 | HIGH     | f      | 0.206080000
+ py-campus-app | P1       | PYPI:django | 3.1.5        | CVE-2021-35042 | CRITICAL | f      | 0.443690000
+ py-campus-app | P1       | PYPI:pillow | 8.1.0        | CVE-2023-4863  | HIGH     | t      | 0.528370000
+(3 rows)
+
+  application  | snapshot_date | known_exploited_production | epss_ge_10pct_production 
+---------------+---------------+----------------------------+--------------------------
+ js-shop-web   | 2026-11-26    |                          0 |                        1
+ php-admin     | 2026-11-26    |                          0 |                        0
+ py-campus-app | 2026-11-26    |                          1 |                        2
+(3 rows)
+
+== 4. Independent KPI check on labdata
+KPI     application                 snapshot      expected  observed   delta  result
+KPI-01  js-shop-web                 2026-11-26          42      42.0     0.0  PASS
+KPI-01  php-admin                   2026-11-26          23      23.0     0.0  PASS
+KPI-01  py-campus-app               2026-11-26         116     116.0     0.0  PASS
+KPI-03  js-shop-web                 2026-11-26       45.59     45.59     0.0  PASS
+KPI-03  php-admin                   2026-11-26       24.42     24.42     0.0  PASS
+KPI-03  py-campus-app               2026-11-26       42.54     42.54     0.0  PASS
+KPI-06  js-shop-web                 2026-11-26          21      21.0     0.0  PASS
+KPI-06  php-admin                   2026-11-26          10      10.0     0.0  PASS
+KPI-06  py-campus-app               2026-11-26          70      70.0     0.0  PASS
+
+== 5. Runtime tests on a throw-away sample database (bash tests/run_mart_tests.sh)
+Mart tests 2026-11-26T06:30:21Z, commit aac48d0+uncommitted, database labtest_mart_20261126063021_653
+PASS  TEST-04   Sample loaded for the first time
+      expected: 344 payloads read, 344 new rows in raw.api_response
+      observed: 344 payloads read, 344 new rows in raw.api_response
+PASS  TEST-04   Second load inserts nothing
+      expected: 344 payloads read, 0 new rows in raw.api_response
+      observed: 344 payloads read, 0 new rows in raw.api_response
+PASS  TEST-12   wf_02..wf_06 from an empty database
+      expected: 0
+      observed: 0
+PASS  TEST-04   Second staging refresh changes 0 rows
+      expected: 0
+      observed: 0
+PASS  TEST-05   Advisory cross-check
+      expected: REC-ADV-01 EXCEPTION 4; REC-ADV-01 FAIL 1; REC-ADV-01 PASS 15
+      observed: REC-ADV-01 EXCEPTION 4; REC-ADV-01 FAIL 1; REC-ADV-01 PASS 15
+PASS  TEST-05   Alias merge
+      expected: 265 -> 178
+      observed: 265 -> 178
+PASS  REC-01    Staging = mart, nothing unexplained
+      expected: 
+      observed: 
+KPI     application                 snapshot      expected  observed   delta  result
+KPI-01  js-shop-web                 2026-11-25          42      42.0     0.0  PASS
+KPI-01  php-admin                   2026-11-25          22      22.0     0.0  PASS
+KPI-01  py-campus-app               2026-11-25         114     114.0     0.0  PASS
+KPI-03  js-shop-web                 2026-11-25       45.58     45.58     0.0  PASS
+KPI-03  php-admin                   2026-11-25       24.21     24.21     0.0  PASS
+KPI-03  py-campus-app               2026-11-25       42.54     42.54     0.0  PASS
+KPI-06  js-shop-web                 2026-11-25          21      21.0     0.0  PASS
+KPI-06  php-admin                   2026-11-25          10      10.0     0.0  PASS
+KPI-06  py-campus-app               2026-11-25          69      69.0     0.0  PASS
+PASS  KPI       Complete KPI-01/03/06 matrix equals the recomputation from raw JSON
+      expected: 0
+      observed: 0
+PASS  TEST-18   KEV catalog and EPSS scores staged, DQ-KEV-01/DQ-EPSS-01 pass
+      expected: 1805 1805 179 179
+      observed: 1805 1805 179 179
+PASS  TEST-18   Known exploited CVE-2023-4863 (pillow) is flagged in the mart
+      expected: t
+      observed: t
+PASS  TEST-18   EPSS coverage: the unscored CVE is the rejected CVE-2023-5129
+      expected: EXCEPTION not scored: CVE-2023-5129
+      observed: EXCEPTION not scored: CVE-2023-5129
+PASS  TEST-09   pillow: semantic queue = distinct CVE/ids in staging
+      expected: 69
+      observed: 69
+PASS  TEST-10   minimist libyears uses registry release dates
+      expected: 2.9129
+      observed: 2.9129
+PASS  TEST-11   minimist patch lag uses the snapshot date
+      expected: 1709
+      observed: 1709
+PASS  TEST-13   Successful same-date rerun keeps fact/dimension counts
+      expected: 20/178/21/3754
+      observed: 20/178/21/3754
+PASS  TEST-06   NEGATIVE invalid version fails the quality gate
+      expected: 1
+      observed: 1
+PASS  TEST-06   Quarantine survives the failed workflow
+      expected: py-campus-app|PYPI:flask@99.0.0 CRITICAL OPEN
+      observed: py-campus-app|PYPI:flask@99.0.0 CRITICAL OPEN
+PASS  TEST-06   Failed run is recorded
+      expected: FAILED
+      observed: FAILED
+PASS  TEST-06   Quarantined row stays out and the delta is explained
+      expected: REC-ROW-01 py-campus-app EXCEPTION
+      observed: REC-ROW-01 py-campus-app EXCEPTION
+PASS  TEST-14   Recovery restores the facts
+      expected: 20/178/21/3754
+      observed: 20/178/21/3754
+NOTICE:  PASS: ecosystem release and prerelease ordering (21 cases)
+         dim         | rows_changed 
+---------------------+--------------
+ dim_ecosystem       |            0
+ dim_project         |            0
+ dim_package_version |            2
+ dim_vulnerability   |            0
+ dim_repo            |            0
+(5 rows)
+
+            fact             | rows_loaded 
+-----------------------------+-------------
+ fact_vulnerability_exposure |         178
+ fact_dependency_snapshot    |          20
+ fact_repo_health_snapshot   |          20
+ fact_release (changed)      |           2
+(4 rows)
+
+NOTICE:  PASS: unknown dates remain NULL and coverage is reported
+         dim         | rows_changed 
+---------------------+--------------
+ dim_ecosystem       |            0
+ dim_project         |            0
+ dim_package_version |            2
+ dim_vulnerability   |            0
+ dim_repo            |            0
+(5 rows)
+
+            fact             | rows_loaded 
+-----------------------------+-------------
+ fact_vulnerability_exposure |         156
+ fact_dependency_snapshot    |          20
+ fact_repo_health_snapshot   |          20
+ fact_release (changed)      |           1
+(4 rows)
+
+NOTICE:  PASS: duplicate registry inputs still produce one dependency fact
+NOTICE:  PASS: a later prerelease remains an available fix
+NOTICE:  PASS: run dates survive midnight and reject conflicting parameters
+NOTICE:  PASS: priority matrix with KEV and EPSS (6 cases)
+            fact             | rows_loaded 
+-----------------------------+-------------
+ fact_vulnerability_exposure |         178
+ fact_dependency_snapshot    |          20
+ fact_repo_health_snapshot   |          20
+ fact_release (changed)      |           0
+(4 rows)
+
+NOTICE:  PASS: KEV and EPSS raise MODERATE/LOW exposures to P1
+ run_checks 
+------------
+          0
+(1 row)
+
+            fact             | rows_loaded 
+-----------------------------+-------------
+ fact_vulnerability_exposure |         178
+ fact_dependency_snapshot    |          20
+ fact_repo_health_snapshot   |          20
+ fact_release (changed)      |           0
+(4 rows)
+
+NOTICE:  PASS: invalid EPSS is quarantined and ignored
+PASS  REG-SQL   NULL dates, duplicate releases, prerelease fixes, run dates, KEV/EPSS priority
+      expected: 0
+      observed: 0
+PASS  TEST-15   Observed licence change opens SCD2 version 2
+      expected: v1 MIT false; v2 Apache-2.0 true
+      observed: v1 MIT false; v2 Apache-2.0 true
+PASS  TEST-15   Old facts retain their licence, new facts use the new one
+      expected: MIT; Apache-2.0
+      observed: MIT; Apache-2.0
+PASS  REG-SCD   Backfill after a licence change preserves the two SCD versions
+      expected: 2
+      observed: 2
+PASS  REG-SCD   Backfilled facts still use the historically valid licence
+      expected: MIT; Apache-2.0
+      observed: MIT; Apache-2.0
+PASS  TEST-16   NEGATIVE missing fact fails reconciliation
+      expected: 1
+      observed: 1
+PASS  TEST-16   Both reconciliation rules detect the missing fact
+      expected: REC-ROW-01 js-shop-web FAIL; REC-SUM-01 js-shop-web FAIL
+      observed: REC-ROW-01 js-shop-web FAIL; REC-SUM-01 js-shop-web FAIL
+PASS  TEST-01   analyst_ro on raw
+      expected: permission denied for schema raw
+      observed: permission denied for schema raw
+PASS  TEST-01   analyst_ro on mart
+      expected: permission denied for schema mart
+      observed: permission denied for schema mart
+PASS  TEST-02   analyst_ro can SELECT semantic
+      expected: allowed
+      observed: allowed
+PASS  TEST-03   dep_loader on stg
+      expected: permission denied for schema stg
+      observed: permission denied for schema stg
+PASS  TEST-17   Successful SQL reapplication keeps the data
+      expected: 39/356/22/3754
+      observed: 39/356/22/3754
+RESULT: 32 passed, 0 failed
+
+Limitation: on the sample no MODERATE/LOW exposure is in KEV or has EPSS >= 0.1, so KPI-06 is unchanged; the raise to P1 is proven with rolled-back fixtures (REG-SQL).
+Sources used for terms: cisa.gov KEV licence (CC0 1.0), first.org/epss/faq (attribution requested), api.first.org/epss (cve max 2000 characters). Checked 2026-11-26.

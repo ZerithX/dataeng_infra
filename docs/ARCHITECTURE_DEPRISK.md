@@ -73,6 +73,12 @@ Retries live in Airflow only (2 retries, 5 minutes apart). The load log is writt
 - SCD2 changes take effect on the run observation date, independently of a historical fact snapshot. A backfill looks up the historically valid dimension member and does not replay today's attributes into an old version.
 - Missing release dates remain NULL in libyears and patch lag. Registry releases have one row per package/version before joining facts. Fixed-version ordering uses ecosystem-specific prerelease identifiers; OSV remains responsible for affected-version matching.
 
+### ADR-07 — Exploitation context from KEV and EPSS, looked up per CVE
+- **Decision:** CISA KEV is fetched as one catalog per run; FIRST EPSS is queried only for the CVEs of the OSV advisories, 80 per call. Both raise priority: KEV or EPSS >= 0.1 makes an exposure P1 (runtime) or P2 (dev).
+- **Alternatives:** EPSS daily bulk CSV (~300k CVEs); priority from CVSS severity only.
+- **Rationale:** the project needs a few hundred CVEs, which is a lookup, as FIRST asks; severity alone cannot tell which vulnerabilities are being exploited.
+- **Consequences:** EPSS depends on OSV, so the DAG runs `osv >> epss`. Rejected or reserved CVEs have no score (REC-EPSS-01 lists them). The 0.1 threshold is a group decision to confirm.
+
 ## 4. Non-functional targets (proposed, to confirm at G6)
 
 | Signal | Target |

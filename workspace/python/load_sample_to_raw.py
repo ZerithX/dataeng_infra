@@ -55,6 +55,11 @@ def rows():
             yield "OSV", "querybatch", "manifest-snapshot", "https://api.osv.dev/v1/querybatch", body, p
         else:
             yield "OSV", "vuln", p["id"], None, None, p
+    # SRC-06 KEV catalog and SRC-07 EPSS batches, recorded from the live Hop ingestion (file name = request key)
+    for f in sorted(glob.glob(os.path.join(raw, "kev", "*.json"))):
+        yield "KEV", "catalog", "catalog", None, None, json.load(open(f, encoding="utf-8"))
+    for f in sorted(glob.glob(os.path.join(raw, "epss", "*.json"))):
+        yield "EPSS", "scores", os.path.basename(f)[:-5], None, None, json.load(open(f, encoding="utf-8"))
     requested = {(d.get("repo_depsdev") or d.get("repo_registry")) for d in deps} - {"", None}
     by_file = {safe(r): r for r in requested}
     found = set()
