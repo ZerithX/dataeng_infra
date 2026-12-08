@@ -103,6 +103,8 @@ def main():
                              last_response_id=COALESCE(EXCLUDED.last_response_id, ops.load_log.last_response_id),
                              last_run_id=EXCLUDED.last_run_id, last_success_at=now(), attempts=ops.load_log.attempts+1""",
                         (src, endpoint, key, got[0] if got else None, RUN_ID))
+        # Loading the sample means analysing it: switch the three sample applications on (ops.app_inventory)
+        cur.execute("UPDATE ops.app_inventory SET active = true WHERE source_kind = 'SAMPLE'")
         cur.execute("""INSERT INTO ops.pipeline_runs (pipeline_name, status, completed_at, rows_processed, message, run_ref, source_system)
                        VALUES ('load_sample_to_raw','SUCCESS',now(),%s,%s,%s,'ALL')""",
                     (inserted, f"{seen} payloads read, {inserted} new raw rows", RUN_ID))
