@@ -86,8 +86,11 @@ WHERE r.source_system = ANY (string_to_array('${SOURCE_SYSTEM}', ';'))
   AND r.source_system &lt;&gt; 'GITHUB'   -- GitHub only via pl_01_api_to_raw_github.hpl (token header)
   AND NOT EXISTS (SELECT 1 FROM ops.load_log l
                   WHERE l.source_system = r.source_system AND l.endpoint = r.endpoint
-                    AND l.request_key = r.request_key AND l.last_run_id = '${RUN_ID}'
-                    AND l.status IN ('SUCCESS', 'NOT_FOUND'))
+                    AND l.request_key = r.request_key
+                    AND l.status IN ('SUCCESS', 'NOT_FOUND')
+                    AND (l.last_run_id = '${RUN_ID}'
+                         OR (r.source_system IN ('PYPI', 'NPM', 'PACKAGIST', 'DEPSDEV')
+                             AND l.last_success_at &gt;= now() - interval '23 hours')))
 ORDER BY r.source_system, r.endpoint, r.request_key</sql>
     <variables_active>Y</variables_active>
     <attributes />

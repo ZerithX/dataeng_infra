@@ -72,8 +72,10 @@ FROM ops.v_ingest_request r
 WHERE r.source_system = 'GITHUB'
   AND NOT EXISTS (SELECT 1 FROM ops.load_log l
                   WHERE l.source_system = r.source_system AND l.endpoint = r.endpoint
-                    AND l.request_key = r.request_key AND l.last_run_id = '${RUN_ID}'
-                    AND l.status IN ('SUCCESS', 'NOT_FOUND'))
+                    AND l.request_key = r.request_key
+                    AND l.status IN ('SUCCESS', 'NOT_FOUND')
+                    AND (l.last_run_id = '${RUN_ID}'
+                         OR l.last_success_at &gt;= now() - interval '23 hours'))
 ORDER BY r.request_key</sql>
     <variables_active>Y</variables_active>
     <attributes />
