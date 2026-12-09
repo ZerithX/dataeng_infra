@@ -140,4 +140,23 @@ DO $$ BEGIN
   RAISE NOTICE 'PASS: invalid EPSS is quarantined and ignored';
 END $$;
 ROLLBACK TO threat_priority;
+
+SAVEPOINT null_project_urls;
+-- Live PyPI returns "project_urls": null for some packages (jsonify, unidecode). That is JSON null,
+-- not SQL NULL, so COALESCE did not help and jsonb_each_text failed: GitHub got 0 requests (WP2-LIVE-1).
+INSERT INTO raw.api_response(run_id,source_system,endpoint,request_key,payload,payload_sha256)
+VALUES ('REG-URLS','PYPI','package','regression-null-urls',
+        '{"info":{"name":"regression-null-urls","version":"1.0","project_urls":null,"home_page":"https://github.com/example/null-urls"},"releases":{}}'::jsonb,
+        'regression-null-project-urls');
+SELECT stg.refresh_pypi();
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM ops.v_ingest_request WHERE source_system='GITHUB' AND request_key='example/null-urls') THEN
+    RAISE EXCEPTION 'GitHub request missing for a PyPI package with project_urls null';
+  END IF;
+  IF (SELECT repo_key FROM stg.pypi_package WHERE package_key='PYPI:regression-null-urls') IS DISTINCT FROM 'example/null-urls' THEN
+    RAISE EXCEPTION 'Staging lost the home_page repository when project_urls is null';
+  END IF;
+  RAISE NOTICE 'PASS: project_urls null falls back to home_page';
+END $$;
+ROLLBACK TO null_project_urls;
 ROLLBACK;

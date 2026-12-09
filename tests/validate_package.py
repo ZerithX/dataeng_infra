@@ -32,6 +32,8 @@ required = [
     'workspace/hop-project/workflows/wf_01_api_to_raw_all.hwf',
     'workspace/hop-project/workflows/wf_01_api_to_raw_github.hwf',
     'workspace/hop-project/workflows/wf_01_api_to_raw_kev.hwf',
+    'workspace/hop-project/workflows/wf_01_repo_to_raw_manifest.hwf',
+    'workspace/hop-project/pipelines/pl_01_file_to_raw_manifest.hpl',
     'workspace/hop-project/workflows/wf_01_api_to_raw_epss.hwf',
     'workspace/hop-project/pipelines/pl_01_api_to_raw_github.hpl',
     'workspace/hop-project/workflows/wf_05_stg_to_mart.hwf',

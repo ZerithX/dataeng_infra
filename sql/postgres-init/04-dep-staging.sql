@@ -12,6 +12,8 @@
 -- Safe casts: a malformed source value becomes NULL and is caught by a DQ rule, instead of failing the load
 CREATE OR REPLACE FUNCTION ops.try_numeric(t text) RETURNS numeric LANGUAGE plpgsql IMMUTABLE AS $$
 BEGIN RETURN t::numeric; EXCEPTION WHEN others THEN RETURN NULL; END $$;
+CREATE OR REPLACE FUNCTION ops.try_jsonb(t text) RETURNS jsonb LANGUAGE plpgsql IMMUTABLE AS $$
+BEGIN RETURN t::jsonb; EXCEPTION WHEN others THEN RETURN NULL; END $$;
 CREATE OR REPLACE FUNCTION ops.try_date(t text) RETURNS date LANGUAGE plpgsql IMMUTABLE AS $$
 BEGIN RETURN t::date; EXCEPTION WHEN others THEN RETURN NULL; END $$;
 
@@ -68,6 +70,16 @@ CREATE TABLE IF NOT EXISTS stg.manifest_dependency (
 -- Context from the lockfile; the G1 sample manifests list direct runtime dependencies only, hence the defaults
 ALTER TABLE stg.manifest_dependency ADD COLUMN IF NOT EXISTS is_dev    boolean NOT NULL DEFAULT false;
 ALTER TABLE stg.manifest_dependency ADD COLUMN IF NOT EXISTS is_direct boolean NOT NULL DEFAULT true;
+ALTER TABLE stg.manifest_dependency ADD COLUMN IF NOT EXISTS install_path text;
+-- One package can be installed in several versions (npm nesting): the version is part of the key
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.key_column_usage
+                 WHERE table_schema = 'stg' AND table_name = 'manifest_dependency'
+                   AND constraint_name = 'manifest_dependency_pkey' AND column_name = 'version_used') THEN
+    ALTER TABLE stg.manifest_dependency DROP CONSTRAINT manifest_dependency_pkey;
+    ALTER TABLE stg.manifest_dependency ADD PRIMARY KEY (project_id, package_key, version_used);
+  END IF;
+END $$;
 
 -- SRC-02 PyPI
 CREATE TABLE IF NOT EXISTS stg.pypi_package (
@@ -174,22 +186,171 @@ CREATE TABLE IF NOT EXISTS stg.epss_score (
   cve_id text PRIMARY KEY, epss_raw text, percentile_raw text, epss numeric, percentile numeric, score_date date,
   source_response_id bigint, loaded_at timestamptz NOT NULL DEFAULT now());
 
+-- ================================================================ LOCKFILE PARSERS (SRC-01)
+-- One row per lockfile entry of every active application, from the latest raw copy of each file.
+-- Formats: G1 sample manifest (JSON {project, ecosystem, dependencies}), package-lock.json (v2/v3),
+-- Pipfile.lock (+ Pipfile for direct dependencies), composer.lock (+ composer.json), bun.lock (text, JSONC).
+-- resolvable = false for git/file/workspace/link entries: kept for DQ-MAN-01, never sent to OSV.
+CREATE OR REPLACE FUNCTION stg.bun_json(t text) RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
+  -- bun.lock allows trailing commas. Remove a comma only when it is followed by } or ] and is not
+  -- inside a string: strings are matched first and kept as they are.
+  SELECT ops.try_jsonb(regexp_replace(t, '("(?:[^"\\]|\\.)*")|,(\s*[}\]])', '\1\2', 'g')) $$;
+
+CREATE OR REPLACE VIEW stg.v_manifest_file AS
+SELECT r.response_id, r.payload, r.payload_sha256, r.endpoint, r.request_url,
+       CASE WHEN r.endpoint = 'manifest' THEN r.request_key ELSE split_part(r.request_key, '/', 1) END AS app_id,
+       CASE WHEN r.endpoint = 'manifest' THEN 'g1-sample' ELSE lower(regexp_replace(r.request_key, '^.*/', '')) END AS file_name
+FROM raw.v_api_response_latest r
+LEFT JOIN ops.app_inventory i ON i.app_id = CASE WHEN r.endpoint = 'manifest' THEN r.request_key ELSE split_part(r.request_key, '/', 1) END
+WHERE r.source_system = 'MANIFEST' AND r.endpoint IN ('manifest', 'lockfile', 'file') AND COALESCE(i.active, true);
+
+CREATE OR REPLACE FUNCTION stg.manifest_entries()
+RETURNS TABLE (project_id text, ecosystem text, package_name text, version_raw text, version_used text,
+               is_dev boolean, is_direct boolean, install_path text, manifest_file text, manifest_sha256 text,
+               source_response_id bigint, resolvable boolean)
+LANGUAGE sql STABLE AS $$
+WITH f AS (SELECT * FROM stg.v_manifest_file),
+-- ---- G1 sample manifests: direct runtime dependencies only
+sample AS (
+  SELECT f.app_id, f.payload->>'ecosystem' AS eco, d.key AS name, d.value AS ver, false AS dev, true AS direct, d.key AS path,
+         COALESCE(f.payload->>'file', 'manifest') AS file, f.payload_sha256 AS sha, f.response_id AS rid
+  FROM f CROSS JOIN LATERAL jsonb_each_text(f.payload->'dependencies') d WHERE f.file_name = 'g1-sample'),
+-- ---- npm package-lock.json (lockfileVersion 2/3): packages{"node_modules/a/node_modules/b": {...}}
+npm AS (
+  SELECT f.app_id, 'npm' AS eco, COALESCE(v->>'name', regexp_replace(e.key, '^.*node_modules/', '')) AS name, v->>'version' AS ver,
+         COALESCE((v->>'dev')::boolean, false) AS dev,
+         e.key = 'node_modules/' || regexp_replace(e.key, '^.*node_modules/', '')
+           AND regexp_replace(e.key, '^.*node_modules/', '') IN (SELECT jsonb_object_keys(COALESCE(f.payload#>'{packages,""}'->k, '{}'))
+                                                               FROM unnest(ARRAY['dependencies','devDependencies','optionalDependencies','peerDependencies']) k) AS direct,
+         e.key AS path, 'package-lock.json' AS file, f.payload_sha256 AS sha, f.response_id AS rid,
+         COALESCE(v->>'resolved', '') AS resolved
+  FROM f CROSS JOIN LATERAL jsonb_each(COALESCE(f.payload->'packages', '{}')) e(key, v)
+  WHERE f.file_name = 'package-lock.json' AND e.key LIKE '%node_modules/%' AND NOT COALESCE((v->>'link')::boolean, false) AND v ? 'version'),
+-- ---- Pipfile.lock: default (runtime) and develop sections; direct = listed in Pipfile
+pipfile_direct AS (
+  SELECT f.app_id, stg.norm_pypi((regexp_match(l.line, '^\s*"?([A-Za-z0-9_.\-]+)"?\s*='))[1]) AS name
+  FROM f CROSS JOIN LATERAL (
+         SELECT line, max(section) OVER (ORDER BY n ROWS UNBOUNDED PRECEDING) AS section_seen, n,
+                (array_agg(section) FILTER (WHERE section IS NOT NULL) OVER (ORDER BY n ROWS UNBOUNDED PRECEDING)) AS sections
+         FROM (SELECT line, n, (regexp_match(line, '^\s*\[([^\]]+)\]\s*$'))[1] AS section
+               FROM regexp_split_to_table(f.payload->>'raw_text', '\r?\n') WITH ORDINALITY t(line, n)) s) l
+  WHERE f.file_name = 'pipfile' AND l.sections[array_length(l.sections, 1)] IN ('packages', 'dev-packages')
+    AND l.line ~ '^\s*"?[A-Za-z0-9_.\-]+"?\s*='),
+pipenv AS (
+  SELECT f.app_id, 'PyPI' AS eco, e.key AS name, regexp_replace(COALESCE(e.value->>'version', ''), '^==', '') AS ver,
+         s.section = 'develop' AND NOT (f.payload->'default') ? e.key AS dev,
+         CASE WHEN EXISTS (SELECT 1 FROM f p WHERE p.app_id = f.app_id AND p.file_name = 'pipfile')
+              THEN stg.norm_pypi(e.key) IN (SELECT d.name FROM pipfile_direct d WHERE d.app_id = f.app_id) ELSE true END AS direct,
+         s.section || '/' || e.key AS path, 'Pipfile.lock' AS file, f.payload_sha256 AS sha, f.response_id AS rid,
+         COALESCE(e.value->>'version', '') ~ '^==\d' AS ok
+  FROM f CROSS JOIN LATERAL unnest(ARRAY['default', 'develop']) s(section)
+  CROSS JOIN LATERAL jsonb_each(COALESCE(f.payload->s.section, '{}')) e
+  WHERE f.file_name = 'pipfile.lock'),
+-- ---- composer.lock: packages (runtime) and packages-dev; direct = require/require-dev of composer.json
+composer AS (
+  SELECT f.app_id, 'Packagist' AS eco, lower(p->>'name') AS name, stg.strip_v(p->>'version') AS ver, s.section = 'packages-dev' AS dev,
+         CASE WHEN c.payload IS NULL THEN true
+              ELSE lower(p->>'name') IN (SELECT lower(k) FROM jsonb_object_keys(COALESCE(c.payload->'require', '{}') || COALESCE(c.payload->'require-dev', '{}')) k)
+         END AS direct,
+         s.section || '/' || lower(p->>'name') AS path, 'composer.lock' AS file, f.payload_sha256 AS sha, f.response_id AS rid
+  FROM f CROSS JOIN LATERAL unnest(ARRAY['packages', 'packages-dev']) s(section)
+  CROSS JOIN LATERAL jsonb_array_elements(CASE jsonb_typeof(f.payload->s.section) WHEN 'array' THEN f.payload->s.section ELSE '[]' END) p
+  LEFT JOIN f c ON c.app_id = f.app_id AND c.file_name = 'composer.json'
+  WHERE f.file_name = 'composer.lock'),
+-- ---- bun.lock (text format, Bun >= 1.2): packages{"key": ["name@version", registry, {dependencies...}, integrity]}
+bun_doc AS (
+  SELECT f.app_id, stg.bun_json(f.payload->>'raw_text') AS j, f.payload_sha256 AS sha, f.response_id AS rid
+  FROM f WHERE f.file_name = 'bun.lock'),
+bun_pkg AS (
+  SELECT b.app_id, e.key, e.value AS arr, b.sha, b.rid,
+         -- "name@version"; npm aliases are "alias@npm:real@version"
+         (regexp_match(CASE WHEN e.value->>0 ~ '^@?[^@]+@npm:' THEN substring(e.value->>0 FROM '@npm:(.*)$') ELSE e.value->>0 END,
+                       '^(@?[^@]+)@(.*)$')) AS nv
+  FROM bun_doc b CROSS JOIN LATERAL jsonb_each(COALESCE(b.j->'packages', '{}')) e
+  WHERE jsonb_typeof(e.value) = 'array'),
+bun_root AS (
+  SELECT b.app_id, k AS kind, n AS name
+  FROM bun_doc b CROSS JOIN LATERAL unnest(ARRAY['dependencies','optionalDependencies','peerDependencies','devDependencies']) k
+  CROSS JOIN LATERAL jsonb_object_keys(COALESCE(b.j#>ARRAY['workspaces', '', k], '{}')) n),
+-- runtime = reachable from the non-dev root dependencies. A dependency N of package K resolves to the
+-- nested key "K/N" when it exists, else to the top-level key "N" (deeper hoisting is approximated)
+bun_runtime AS (
+  WITH RECURSIVE reach(app_id, key) AS (
+    SELECT r.app_id, r.name FROM bun_root r
+    WHERE r.kind <> 'devDependencies' AND EXISTS (SELECT 1 FROM bun_pkg p WHERE p.app_id = r.app_id AND p.key = r.name)
+    UNION
+    SELECT p.app_id, CASE WHEN EXISTS (SELECT 1 FROM bun_pkg q WHERE q.app_id = p.app_id AND q.key = p.key || '/' || d.name)
+                          THEN p.key || '/' || d.name ELSE d.name END
+    FROM reach JOIN bun_pkg p ON p.app_id = reach.app_id AND p.key = reach.key
+    CROSS JOIN LATERAL (SELECT jsonb_object_keys(CASE jsonb_typeof(p.arr->2) WHEN 'object'
+                          THEN COALESCE(p.arr->2->'dependencies', '{}') || COALESCE(p.arr->2->'optionalDependencies', '{}')
+                               || COALESCE(p.arr->2->'peerDependencies', '{}') ELSE '{}' END)) d(name))
+  SELECT * FROM reach),
+bun AS (
+  SELECT p.app_id, 'npm' AS eco, p.nv[1] AS name, p.nv[2] AS ver,
+         NOT EXISTS (SELECT 1 FROM bun_runtime r WHERE r.app_id = p.app_id AND r.key = p.key) AS dev,
+         EXISTS (SELECT 1 FROM bun_root r WHERE r.app_id = p.app_id AND r.name = p.key) AS direct,
+         p.key AS path, 'bun.lock' AS file, p.sha, p.rid
+  FROM bun_pkg p WHERE p.nv IS NOT NULL)
+SELECT app_id, eco, name, ver, stg.strip_v(ver), dev, direct, path, file, sha, rid, true FROM sample
+UNION ALL SELECT app_id, eco, name, ver, ver, dev, direct, path, file, sha, rid,
+                 ver ~ '^\d+\.\d+' AND resolved !~ '^(git|file|link|https?://(?!registry\.npmjs\.org))' FROM npm
+UNION ALL SELECT app_id, eco, name, ver, ver, dev, direct, path, file, sha, rid, ok FROM pipenv
+UNION ALL SELECT app_id, eco, name, ver, ver, dev, direct, path, file, sha, rid, ver ~ '^\d' FROM composer
+UNION ALL SELECT app_id, eco, name, ver, ver, dev, direct, path, file, sha, rid, ver ~ '^\d' FROM bun
+$$;
+
+-- Entries that cannot be checked against a registry (DQ-MAN-01 evidence)
+CREATE OR REPLACE VIEW stg.v_manifest_unresolved AS
+SELECT project_id, ecosystem, package_name, version_raw, install_path, manifest_file
+FROM stg.manifest_entries() WHERE NOT resolvable;
+
+-- Registry documents with the parts that are expanded row by row (versions, release files) taken out once.
+-- An npm packument can be several MB; reading r.payload->>'name' next to jsonb_each(r.payload->'time')
+-- decompresses the whole document again for every version (177k rows on the RealWorld apps: hours).
+-- OFFSET 0 keeps the planner from inlining the subquery, so each document is read once.
+CREATE OR REPLACE VIEW stg.v_raw_doc AS
+SELECT response_id, source_system, name, releases, classifiers, npm_time, npm_dist_tags
+FROM (SELECT r.response_id, r.source_system,
+             CASE r.source_system WHEN 'PYPI' THEN r.payload#>>'{info,name}' ELSE r.payload->>'name' END AS name,
+             CASE WHEN r.source_system = 'PYPI' THEN r.payload->'releases' END AS releases,
+             CASE WHEN r.source_system = 'PYPI' THEN r.payload#>'{info,classifiers}' END AS classifiers,
+             CASE WHEN r.source_system = 'NPM' THEN r.payload->'time' END AS npm_time,
+             CASE WHEN r.source_system = 'NPM' THEN r.payload->'dist-tags' END AS npm_dist_tags
+      FROM raw.v_api_response_latest r
+      WHERE r.source_system IN ('PYPI', 'NPM')
+      OFFSET 0) d;
+
 -- ================================================================ REFRESH FUNCTIONS
 -- Pattern: INSERT ... ON CONFLICT DO UPDATE ... WHERE the business columns changed.
 -- Audit columns (source_response_id, loaded_at) are ignored in the comparison.
 
+-- Staged = latest lockfile of every active application. Entries that disappear from the lockfile, and
+-- applications that are switched off in ops.app_inventory, are deleted (staging mirrors the source).
 CREATE OR REPLACE FUNCTION stg.refresh_manifest() RETURNS int LANGUAGE plpgsql AS $$
-DECLARE n int;
+DECLARE n int; total int := 0;
 BEGIN
-  INSERT INTO stg.manifest_dependency AS t (project_id, package_key, ecosystem, package_name, version_used, manifest_file, manifest_sha256, source_response_id)
-  SELECT r.payload->>'project', stg.package_key(r.payload->>'ecosystem', d.key), r.payload->>'ecosystem', d.key,
-         stg.strip_v(d.value #>> '{}'), r.payload->>'file', r.payload_sha256, r.response_id
-  FROM raw.v_api_response_latest r CROSS JOIN LATERAL jsonb_each(r.payload->'dependencies') d
-  WHERE r.source_system = 'MANIFEST'
-  ON CONFLICT (project_id, package_key) DO UPDATE SET package_name = EXCLUDED.package_name, version_used = EXCLUDED.version_used,
-    manifest_file = EXCLUDED.manifest_file, manifest_sha256 = EXCLUDED.manifest_sha256, source_response_id = EXCLUDED.source_response_id, loaded_at = now()
-  WHERE (t.package_name, t.version_used) IS DISTINCT FROM (EXCLUDED.package_name, EXCLUDED.version_used);
-  GET DIAGNOSTICS n = ROW_COUNT; RETURN n;
+  CREATE TEMP TABLE _m ON COMMIT DROP AS
+  SELECT e.project_id, stg.package_key(e.ecosystem, e.package_name) AS package_key, e.ecosystem, min(e.package_name) AS package_name,
+         e.version_used, bool_and(e.is_dev) AS is_dev, bool_or(e.is_direct) AS is_direct, min(e.install_path) AS install_path,
+         min(e.manifest_file) AS manifest_file, min(e.manifest_sha256) AS manifest_sha256, min(e.source_response_id) AS source_response_id
+  FROM stg.manifest_entries() e
+  WHERE e.resolvable AND stg.package_key(e.ecosystem, e.package_name) IS NOT NULL
+  GROUP BY e.project_id, stg.package_key(e.ecosystem, e.package_name), e.ecosystem, e.version_used;
+
+  INSERT INTO stg.manifest_dependency AS t (project_id, package_key, ecosystem, package_name, version_used, is_dev, is_direct,
+         install_path, manifest_file, manifest_sha256, source_response_id)
+  SELECT project_id, package_key, ecosystem, package_name, version_used, is_dev, is_direct, install_path, manifest_file, manifest_sha256, source_response_id
+  FROM _m
+  ON CONFLICT (project_id, package_key, version_used) DO UPDATE SET package_name = EXCLUDED.package_name, is_dev = EXCLUDED.is_dev,
+    is_direct = EXCLUDED.is_direct, install_path = EXCLUDED.install_path, manifest_file = EXCLUDED.manifest_file,
+    manifest_sha256 = EXCLUDED.manifest_sha256, source_response_id = EXCLUDED.source_response_id, loaded_at = now()
+  WHERE (t.package_name, t.is_dev, t.is_direct, t.manifest_sha256) IS DISTINCT FROM (EXCLUDED.package_name, EXCLUDED.is_dev, EXCLUDED.is_direct, EXCLUDED.manifest_sha256);
+  GET DIAGNOSTICS n = ROW_COUNT; total := total + n;
+
+  DELETE FROM stg.manifest_dependency t
+  WHERE NOT EXISTS (SELECT 1 FROM _m WHERE _m.project_id = t.project_id AND _m.package_key = t.package_key AND _m.version_used = t.version_used);
+  GET DIAGNOSTICS n = ROW_COUNT; RETURN total + n;
 END $$;
 
 CREATE OR REPLACE FUNCTION stg.refresh_pypi() RETURNS int LANGUAGE plpgsql AS $$
@@ -200,7 +361,7 @@ BEGIN
          (SELECT string_agg(split_part(c, ' :: ', array_length(string_to_array(c, ' :: '), 1)), '; ')
             FROM jsonb_array_elements_text(i->'classifiers') c WHERE c LIKE 'License ::%'),
          i->>'requires_python', i->>'home_page', i->>'version',
-         (SELECT stg.norm_repo(u) FROM (SELECT value AS u FROM jsonb_each_text(COALESCE(i->'project_urls','{}'))
+         (SELECT stg.norm_repo(u) FROM (SELECT value AS u FROM jsonb_each_text(CASE jsonb_typeof(i->'project_urls') WHEN 'object' THEN i->'project_urls' ELSE '{}' END)
                                         UNION ALL SELECT i->>'home_page') x WHERE stg.norm_repo(u) IS NOT NULL LIMIT 1),
          r.response_id
   FROM raw.v_api_response_latest r CROSS JOIN LATERAL (SELECT r.payload->'info' AS i) x
@@ -214,10 +375,10 @@ BEGIN
   GET DIAGNOSTICS n = ROW_COUNT; total := total + n;
 
   INSERT INTO stg.pypi_release_file AS t (package_key, version, filename, packagetype, python_version, requires_python, size_bytes, upload_time_utc, yanked, yanked_reason, source_response_id)
-  SELECT stg.package_key('PYPI', r.payload#>>'{info,name}'), rel.key, f->>'filename', f->>'packagetype', f->>'python_version', f->>'requires_python',
+  SELECT stg.package_key('PYPI', r.name), rel.key, f->>'filename', f->>'packagetype', f->>'python_version', f->>'requires_python',
          (f->>'size')::bigint, (f->>'upload_time_iso_8601')::timestamptz, (f->>'yanked')::boolean, f->>'yanked_reason', r.response_id
-  FROM raw.v_api_response_latest r
-  CROSS JOIN LATERAL jsonb_each(r.payload->'releases') rel
+  FROM stg.v_raw_doc r
+  CROSS JOIN LATERAL jsonb_each(r.releases) rel
   CROSS JOIN LATERAL jsonb_array_elements(rel.value) f
   WHERE r.source_system = 'PYPI'
   ON CONFLICT (package_key, version, filename) DO UPDATE SET yanked = EXCLUDED.yanked, yanked_reason = EXCLUDED.yanked_reason,
@@ -226,8 +387,8 @@ BEGIN
   GET DIAGNOSTICS n = ROW_COUNT; total := total + n;
 
   INSERT INTO stg.pypi_classifier (package_key, classifier, source_response_id)
-  SELECT stg.package_key('PYPI', r.payload#>>'{info,name}'), c, r.response_id
-  FROM raw.v_api_response_latest r CROSS JOIN LATERAL jsonb_array_elements_text(r.payload#>'{info,classifiers}') c
+  SELECT stg.package_key('PYPI', r.name), c, r.response_id
+  FROM stg.v_raw_doc r CROSS JOIN LATERAL jsonb_array_elements_text(r.classifiers) c
   WHERE r.source_system = 'PYPI'
   ON CONFLICT DO NOTHING;
   GET DIAGNOSTICS m = ROW_COUNT; RETURN total + m;
@@ -250,16 +411,16 @@ BEGIN
   GET DIAGNOSTICS n = ROW_COUNT; total := total + n;
 
   INSERT INTO stg.npm_version_time AS t (package_key, version, released_at_utc, source_response_id)
-  SELECT stg.package_key('NPM', r.payload->>'name'), e.key, (e.value #>> '{}')::timestamptz, r.response_id
-  FROM raw.v_api_response_latest r CROSS JOIN LATERAL jsonb_each(r.payload->'time') e
+  SELECT stg.package_key('NPM', r.name), e.key, (e.value #>> '{}')::timestamptz, r.response_id
+  FROM stg.v_raw_doc r CROSS JOIN LATERAL jsonb_each(r.npm_time) e
   WHERE r.source_system = 'NPM' AND e.key NOT IN ('created', 'modified')
   ON CONFLICT (package_key, version) DO UPDATE SET released_at_utc = EXCLUDED.released_at_utc, source_response_id = EXCLUDED.source_response_id, loaded_at = now()
   WHERE t.released_at_utc IS DISTINCT FROM EXCLUDED.released_at_utc;
   GET DIAGNOSTICS n = ROW_COUNT; total := total + n;
 
   INSERT INTO stg.npm_dist_tag AS t (package_key, tag, version, source_response_id)
-  SELECT stg.package_key('NPM', r.payload->>'name'), e.key, e.value #>> '{}', r.response_id
-  FROM raw.v_api_response_latest r CROSS JOIN LATERAL jsonb_each(r.payload->'dist-tags') e
+  SELECT stg.package_key('NPM', r.name), e.key, e.value #>> '{}', r.response_id
+  FROM stg.v_raw_doc r CROSS JOIN LATERAL jsonb_each(r.npm_dist_tags) e
   WHERE r.source_system = 'NPM'
   ON CONFLICT (package_key, tag) DO UPDATE SET version = EXCLUDED.version, source_response_id = EXCLUDED.source_response_id, loaded_at = now()
   WHERE t.version IS DISTINCT FROM EXCLUDED.version;
@@ -309,10 +470,14 @@ BEGIN
   GET DIAGNOSTICS n = ROW_COUNT; total := total + n;
 
   INSERT INTO stg.depsdev_related_project AS t (package_key, version, project_id, relation_type, relation_provenance, repo_key, source_response_id)
-  SELECT stg.package_key(r.payload#>>'{versionKey,system}', r.payload#>>'{versionKey,name}'), r.payload#>>'{versionKey,version}',
+  -- deps.dev can list the same project twice with different provenance (e.g. SLSA_ATTESTATION and
+  -- UNVERIFIED_METADATA for axios 1.6.2): keep one row, the attested one first.
+  SELECT DISTINCT ON (1, 2, 3, 4)
+         stg.package_key(r.payload#>>'{versionKey,system}', r.payload#>>'{versionKey,name}'), r.payload#>>'{versionKey,version}',
          rp#>>'{projectKey,id}', rp->>'relationType', rp->>'relationProvenance', stg.norm_repo('https://' || (rp#>>'{projectKey,id}')), r.response_id
   FROM raw.v_api_response_latest r CROSS JOIN LATERAL jsonb_array_elements(COALESCE(r.payload->'relatedProjects', '[]')) rp
   WHERE r.source_system = 'DEPSDEV' AND r.endpoint = 'version'
+  ORDER BY 1, 2, 3, 4, CASE rp->>'relationProvenance' WHEN 'SLSA_ATTESTATION' THEN 0 WHEN 'UNVERIFIED_METADATA' THEN 2 ELSE 1 END, 5
   ON CONFLICT (package_key, version, project_id, relation_type) DO UPDATE SET relation_provenance = EXCLUDED.relation_provenance,
     source_response_id = EXCLUDED.source_response_id, loaded_at = now()
   WHERE t.relation_provenance IS DISTINCT FROM EXCLUDED.relation_provenance;
@@ -469,8 +634,8 @@ SELECT package_key, version, min(released_at_utc) AS released_at_utc
 FROM (
 SELECT package_key, version, min(upload_time_utc) AS released_at_utc FROM stg.pypi_release_file GROUP BY 1, 2
 UNION ALL
-SELECT stg.package_key('PYPI', r.payload#>>'{info,name}'), rel.key, NULL::timestamptz      -- PyPI versions without files (no date)
-FROM raw.v_api_response_latest r CROSS JOIN LATERAL jsonb_each(r.payload->'releases') rel
+SELECT stg.package_key('PYPI', r.name), rel.key, NULL::timestamptz      -- PyPI versions without files (no date)
+FROM stg.v_raw_doc r CROSS JOIN LATERAL jsonb_each(r.releases) rel
 WHERE r.source_system = 'PYPI' AND jsonb_array_length(rel.value) = 0
 UNION ALL
 SELECT package_key, version, released_at_utc FROM stg.npm_version_time
@@ -573,11 +738,15 @@ CREATE OR REPLACE FUNCTION dq.quarantine_add(p_run text, p_src text, p_dataset t
 CREATE OR REPLACE FUNCTION dq.run_checks(p_run text) RETURNS int LANGUAGE plpgsql AS $$
 DECLARE c bigint; f bigint; crit int := 0; rec record;
 BEGIN
-  -- DQ-VER-01 pinned version exists in its registry
-  SELECT count(*), count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM stg.v_registry_release r WHERE r.package_key = m.package_key AND r.version = m.version_used))
-    INTO c, f FROM stg.manifest_dependency m;
+  -- DQ-VER-01 pinned version exists in its registry. A join, not a correlated NOT EXISTS: the release
+  -- view aggregates ~200k registry rows and would be recomputed for every lockfile entry.
+  SELECT count(*), count(*) FILTER (WHERE r.package_key IS NULL)
+    INTO c, f FROM stg.manifest_dependency m
+    LEFT JOIN stg.v_registry_release r ON r.package_key = m.package_key AND r.version = m.version_used;
   PERFORM dq.record(p_run, 'DQ-VER-01', 'stg.manifest_dependency', c, f); crit := crit + f;
-  FOR rec IN SELECT * FROM stg.manifest_dependency m WHERE NOT EXISTS (SELECT 1 FROM stg.v_registry_release r WHERE r.package_key = m.package_key AND r.version = m.version_used) LOOP
+  FOR rec IN SELECT m.* FROM stg.manifest_dependency m
+             LEFT JOIN stg.v_registry_release r ON r.package_key = m.package_key AND r.version = m.version_used
+             WHERE f > 0 AND r.package_key IS NULL LOOP
     PERFORM dq.quarantine_add(p_run, 'MANIFEST', 'stg.manifest_dependency', rec.project_id || '|' || rec.package_key || '@' || rec.version_used, 'DQ-VER-01', 'version not found in registry', to_jsonb(rec));
   END LOOP;
 
@@ -628,6 +797,17 @@ BEGIN
     UNION ALL SELECT (SELECT license FROM stg.packagist_version v WHERE v.package_key = p.package_key AND is_stable ORDER BY released_at_utc DESC NULLS LAST LIMIT 1)
               FROM (SELECT DISTINCT package_key FROM stg.packagist_version) p) l;
   PERFORM dq.record(p_run, 'DQ-LIC-01', 'registry packages', c, f);
+
+  -- DQ-MAN-01 lockfile entries that resolve to a registry version
+  SELECT count(*), count(*) FILTER (WHERE NOT resolvable) INTO c, f FROM stg.manifest_entries();
+  PERFORM dq.record(p_run, 'DQ-MAN-01', 'stg.manifest_entries()', c, f);
+
+  -- DQ-MAN-02 every active application with a lockfile in raw has staged dependencies (unparseable file = CRITICAL)
+  SELECT count(*), count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM stg.manifest_dependency m WHERE m.project_id = l.app_id))
+    INTO c, f
+  FROM (SELECT DISTINCT app_id FROM stg.v_manifest_file
+        WHERE file_name IN ('g1-sample', 'package-lock.json', 'pipfile.lock', 'composer.lock', 'bun.lock')) l;
+  PERFORM dq.record(p_run, 'DQ-MAN-02', 'raw.api_response (MANIFEST)', c, f); crit := crit + f;
 
   -- DQ-KEV-01 well-formed CVE id in the KEV catalog
   SELECT count(*), count(*) FILTER (WHERE cve_id !~ '^CVE-\d{4}-\d{4,}$') INTO c, f FROM stg.kev_vulnerability;

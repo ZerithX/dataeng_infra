@@ -58,15 +58,18 @@ $$ SELECT replace(replace(replace(t, '%', '%25'), '/', '%2F'), '@', '%40') $$;
 -- OSV querybatch is a POST: pl_01_api_to_raw_osv_querybatch.hpl.
 DROP VIEW IF EXISTS ops.v_ingest_request;
 CREATE VIEW ops.v_ingest_request AS
-WITH dep AS (            -- every dependency in the latest manifests
-  SELECT DISTINCT m.payload->>'ecosystem' AS ecosystem, d.key AS name,
-         regexp_replace(d.value, '^v(?=\d)', '') AS version
-  FROM raw.v_api_response_latest m
-  CROSS JOIN LATERAL jsonb_each_text(m.payload->'dependencies') d
-  WHERE m.source_system = 'MANIFEST'
+WITH dep AS (            -- every registry dependency of the active applications (stg.manifest_entries parses the lockfiles in raw)
+  SELECT DISTINCT ecosystem, package_name AS name, version_used AS version
+  FROM stg.manifest_entries() WHERE resolvable
 ), req AS (
+  -- SRC-01 lockfiles of the public applications, at the commit pinned in ops.app_inventory
+  SELECT 'MANIFEST' AS source_system, 'lockfile' AS endpoint, a.app_id || '/' || x.path AS request_key,
+         jsonb_build_object('owner', split_part(a.repo, '/', 1), 'repo', split_part(a.repo, '/', 2), 'ref', a.ref, 'path', x.path) AS p
+  FROM ops.app_inventory a CROSS JOIN LATERAL (VALUES (a.lockfile_path), (a.manifest_path)) x(path)
+  WHERE a.active AND a.source_kind = 'GITHUB' AND x.path IS NOT NULL
+  UNION
   -- SRC-02 PyPI: PEP 503 name (Flask_Login -> flask-login)
-  SELECT 'PYPI' AS source_system, 'package' AS endpoint, stg.norm_pypi(name) AS request_key,
+  SELECT 'PYPI', 'package', stg.norm_pypi(name),
          jsonb_build_object('name', stg.norm_pypi(name)) AS p
   FROM dep WHERE ecosystem = 'PyPI'
   UNION
@@ -94,14 +97,13 @@ WITH dep AS (            -- every dependency in the latest manifests
   CROSS JOIN LATERAL jsonb_array_elements(COALESCE(r.payload->'relatedProjects', '[]')) rp
   WHERE r.source_system = 'DEPSDEV' AND r.endpoint = 'version' AND rp->>'relationType' = 'SOURCE_REPO'
   UNION
-  -- SRC-03 OSV details: ids returned by the latest querybatch whose "modified" is newer than
+  -- SRC-03 OSV details: ids returned by the latest querybatch responses whose "modified" is newer than
   -- the copy already in raw (watermark), so unchanged advisories are not fetched again
   SELECT 'OSV', 'vuln', v->>'id', jsonb_build_object('id', v->>'id')
   FROM raw.v_api_response_latest q
   CROSS JOIN LATERAL jsonb_array_elements(COALESCE(q.payload->'results', '[]')) res
   CROSS JOIN LATERAL jsonb_array_elements(COALESCE(res->'vulns', '[]')) v
   WHERE q.source_system = 'OSV' AND q.endpoint = 'querybatch'
-    AND q.fetched_at = (SELECT max(fetched_at) FROM raw.api_response WHERE source_system = 'OSV' AND endpoint = 'querybatch')
     AND NOT EXISTS (SELECT 1 FROM raw.v_api_response_latest o
                     WHERE o.source_system = 'OSV' AND o.endpoint = 'vuln' AND o.request_key = v->>'id'
                       AND (o.payload->>'modified')::timestamptz >= (v->>'modified')::timestamptz)
@@ -111,7 +113,8 @@ WITH dep AS (            -- every dependency in the latest manifests
   SELECT 'GITHUB', 'repo', g.repo, jsonb_build_object('owner', split_part(g.repo, '/', 1), 'repo', split_part(g.repo, '/', 2))
   FROM (
     SELECT (SELECT stg.norm_repo(u)                                    -- PyPI: same rule as stg.refresh_pypi
-              FROM (SELECT value AS u FROM jsonb_each_text(COALESCE(r.payload#>'{info,project_urls}', '{}'))
+              FROM (SELECT value AS u FROM jsonb_each_text(CASE jsonb_typeof(r.payload#>'{info,project_urls}')    -- "project_urls": null exists (jsonify)
+                                                     WHEN 'object' THEN r.payload#>'{info,project_urls}' ELSE '{}' END)
                     UNION ALL SELECT r.payload#>>'{info,home_page}') x
              WHERE stg.norm_repo(u) IS NOT NULL LIMIT 1) AS repo
     FROM raw.v_api_response_latest r WHERE r.source_system = 'PYPI'
@@ -153,18 +156,19 @@ FROM req r
 JOIN ops.endpoint_registry e USING (source_system, endpoint)
 WHERE e.active;
 
--- Body of the OSV querybatch POST: every manifest dependency with its exact version.
--- Results come back in the same order as "queries" (stg.refresh_osv relies on it), so the order is fixed.
-CREATE OR REPLACE VIEW ops.v_osv_querybatch_body AS
-SELECT jsonb_build_object('queries', COALESCE(jsonb_agg(
+-- Bodies of the OSV querybatch POSTs: every dependency with its exact version, 1,000 queries per call
+-- (OSV limit). Results come back in the order of "queries" (stg.refresh_osv relies on it), so the order is fixed.
+DROP VIEW IF EXISTS ops.v_osv_querybatch_body;
+CREATE VIEW ops.v_osv_querybatch_body AS
+SELECT 'manifest-batch-' || lpad((batch + 1)::text, 2, '0') AS batch_key,
+       jsonb_build_object('queries', jsonb_agg(
          jsonb_build_object('package', jsonb_build_object('name', name, 'ecosystem', ecosystem), 'version', version)
-         ORDER BY ecosystem, name), '[]'::jsonb)) AS body,
+         ORDER BY ecosystem, name, version)) AS body,
        count(*) AS queries
-FROM (SELECT DISTINCT m.payload->>'ecosystem' AS ecosystem, d.key AS name,
-             regexp_replace(d.value, '^v(?=\d)', '') AS version
-      FROM raw.v_api_response_latest m
-      CROSS JOIN LATERAL jsonb_each_text(m.payload->'dependencies') d
-      WHERE m.source_system = 'MANIFEST') x;
+FROM (SELECT ecosystem, name, version, (row_number() OVER (ORDER BY ecosystem, name, version) - 1) / 1000 AS batch
+      FROM (SELECT DISTINCT ecosystem, package_name AS name, regexp_replace(version_used, '^v(?=\d)', '') AS version
+            FROM stg.manifest_entries() WHERE resolvable) d) x
+GROUP BY batch;
 
 -- NULL instead of an error when an API returns something that is not JSON (HTML error page, etc.)
 CREATE OR REPLACE FUNCTION ops.try_jsonb(t text) RETURNS jsonb LANGUAGE plpgsql IMMUTABLE AS $$
@@ -188,7 +192,10 @@ BEGIN
               WHEN l.http_status = 404 THEN 'NOT_FOUND'
               ELSE 'FAILED' END AS status
   FROM ops.ingest_landing l
-  CROSS JOIN LATERAL (SELECT CASE WHEN l.http_status = 200 THEN ops.try_jsonb(l.response_text) END AS payload) j
+  CROSS JOIN LATERAL (SELECT CASE WHEN l.http_status <> 200 THEN NULL
+                                   WHEN l.source_system = 'MANIFEST' AND ops.try_jsonb(l.response_text) IS NULL
+                                     THEN jsonb_build_object('raw_text', l.response_text)   -- bun.lock, Pipfile: text kept as received
+                                   ELSE ops.try_jsonb(l.response_text) END AS payload) j
   WHERE l.run_id = p_run_id AND l.source_system = ANY (v_src);
 
   -- raw is append-only; an identical payload (same SHA-256) is not stored twice
@@ -242,6 +249,27 @@ BEGIN
   RETURN NEXT;
 END $$;
 
+-- Local lockfiles (private applications): Hop lands file name and content here, then
+-- ops.stage_manifest_files() turns each file into a landing row like an API response.
+CREATE TABLE IF NOT EXISTS ops.file_landing (
+  run_id text NOT NULL, filename text NOT NULL, content text, landed_at timestamptz NOT NULL DEFAULT now());
+
+CREATE OR REPLACE FUNCTION ops.stage_manifest_files(p_run_id text) RETURNS int LANGUAGE plpgsql AS $$
+DECLARE n int;
+BEGIN
+  -- The request key is <app folder>/<file>; an unsupported file or folder name lands as HTTP 422 = FAILED
+  INSERT INTO ops.ingest_landing (run_id, source_system, endpoint, request_key, request_url, http_status, response_text)
+  SELECT p_run_id, 'MANIFEST', 'file', rel, 'file://manifests/' || rel,
+         CASE WHEN rel ~ '^[a-z0-9][a-z0-9-]*/(bun\.lock|package-lock\.json|pipfile(\.lock)?|composer\.(lock|json))$'
+                   AND content IS NOT NULL THEN 200 ELSE 422 END,
+         content
+  FROM (SELECT lower(substring(replace(filename, '\', '/') FROM '([^/]+/[^/]+)$')) AS rel, content
+        FROM ops.file_landing WHERE run_id = p_run_id) f;
+  GET DIAGNOSTICS n = ROW_COUNT;
+  DELETE FROM ops.file_landing WHERE run_id = p_run_id;
+  RETURN n;
+END $$;
+
 -- Fails the Hop workflow (and so the Airflow task) when a request of this run failed.
 -- NOT_FOUND is not a failure: it is recorded and handled by DQ (e.g. DQ-REPO-01).
 CREATE OR REPLACE FUNCTION ops.assert_ingest_ok(p_run_id text, p_sources text)
@@ -257,7 +285,7 @@ BEGIN
   RETURN 'OK';
 END $$;
 
-GRANT SELECT, INSERT, DELETE ON ops.ingest_landing TO dep_loader;
+GRANT SELECT, INSERT, DELETE ON ops.ingest_landing, ops.file_landing TO dep_loader;
 GRANT USAGE ON SEQUENCE ops.ingest_landing_landing_id_seq TO dep_loader;
 GRANT SELECT ON ops.v_ingest_request TO dep_loader;
 GRANT SELECT ON raw.v_api_response_latest TO dep_loader;

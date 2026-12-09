@@ -46,6 +46,11 @@
       "description": "DepRisk SRC-04: deps.dev /v3 versions and projects, no key"
     },
     {
+      "name": "GITHUB_RAW_URL",
+      "value": "https://raw.githubusercontent.com",
+      "description": "DepRisk SRC-01: lockfiles of public applications at a pinned commit, no key"
+    },
+    {
       "name": "KEV_BASE_URL",
       "value": "https://www.cisa.gov",
       "description": "DepRisk SRC-06: CISA KEV JSON feed, CC0 1.0"
@@ -72,7 +77,7 @@
     },
     {
       "name": "DEP_USER_AGENT",
-      "value": "dep-risk-capstone/0.1 (mailto=GROUP_EMAIL_HERE)",
+      "value": "dep-risk-capstone/0.1 (mailto=radyazerith@gmail.com)",
       "description": "DepRisk: User-Agent on every API call; Packagist requires a contact (use a group address, not a personal one)"
     },
     {

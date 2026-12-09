@@ -15,3 +15,7 @@ Thumbs.db
 desktop.ini
 workspace/metadata-export.json
 /file_dari_dosen/
+
+# Lockfiles of private applications (read by Hop, never committed)
+workspace/data/manifests/private/*
+!workspace/data/manifests/private/README.md

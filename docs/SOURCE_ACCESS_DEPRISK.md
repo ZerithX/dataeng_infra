@@ -10,10 +10,10 @@ The independent case itself still needs written instructor approval (G2 gate).
 
 | ID | Source | Endpoint(s) | Auth | Throttle / limit | Feasibility evidence (EV-G1-01, 11 Nov 2026) |
 | --- | --- | --- | --- | --- | --- |
-| SRC-01 | Application manifests | Files in the group's repositories | None | n/a | 3 manifests, 20 dependencies |
-| SRC-02 | PyPI JSON API | `GET https://pypi.org/pypi/{name}/json` | None | 0.2 s between calls | 8 calls, 0 errors |
-| SRC-02 | npm registry | `GET https://registry.npmjs.org/{name}` | None | **1 s** (crawler policy: 1 req/s or less) | 8 calls, 0 errors |
-| SRC-02 | Packagist | `GET https://repo.packagist.org/p2/{vendor}/{package}.json` | None; **User-Agent with mailto required** | 0.2 s; max 10 concurrent; not at XX:00 | 4 calls, 0 errors |
+| SRC-01 | Application lockfiles | Public: `GET https://raw.githubusercontent.com/{owner}/{repo}/{sha}/{file}` (3 RealWorld apps, `ops.app_inventory`). Private: local file `workspace/data/manifests/private/<pseudonym>/bun.lock`, read by Hop | None; no token for the private app (file copied by the permitted owner) | 1 s | G1: 3 sample manifests, 20 dependencies. WP2 (26 Nov 2026): 5 public files, 910 lockfile entries in 3 apps |
+| SRC-02A | PyPI JSON API | `GET https://pypi.org/pypi/{name}/json` | None | 0.2 s between calls | 8 calls, 0 errors |
+| SRC-02B | npm registry | `GET https://registry.npmjs.org/{name}` | None | **1 s** (crawler policy: 1 req/s or less) | 8 calls, 0 errors |
+| SRC-02C | Packagist | `GET https://repo.packagist.org/p2/{vendor}/{package}.json` | None; **User-Agent with mailto required** | 0.2 s; max 10 concurrent; not at XX:00 | 4 calls, 0 errors |
 | SRC-03 | OSV.dev | `POST https://api.osv.dev/v1/querybatch`, `GET /v1/vulns/{id}` | None | 0.2 s | 266 calls, 0 errors |
 | SRC-04 | deps.dev | `GET https://api.deps.dev/v3/systems/{system}/packages/{name}/versions/{version}`, `GET /v3/projects/{id}` | None | 0.2 s | 32 calls, 0 errors; no Packagist coverage |
 | SRC-05 | GitHub REST API | `GET https://api.github.com/repos/{owner}/{repo}` | Fine-grained token (optional for the sample) | 1 s; 60 req/h without token, 5,000 req/h with token; honour `retry-after` | 20 calls, 1 HTTP 404 (`substack/minimist`) |
@@ -33,7 +33,8 @@ the Authorization_Ref column of workbook sheet **Sources** carries the same summ
 | OSV.dev | Each source keeps its own licence: GitHub Advisory Database and PyPA advisory database are CC-BY 4.0 | Allowed with **attribution** in report and dashboard ("Vulnerability data: OSV.dev, GitHub Advisory Database, PyPA advisory database, CC-BY 4.0") | [OSV data sources](https://google.github.io/osv.dev/data) |
 | deps.dev | API use subject to Google APIs Terms of Service; generated data CC-BY 4.0; caching "expressly permitted" | Allowed with attribution; storing responses in raw is permitted | [google/deps.dev](https://github.com/google/deps.dev) |
 | GitHub | 60 req/h unauthenticated, 5,000 req/h with a personal token; secondary limit 900 points/min; continuing while limited "may result in the banning of your integration" | Allowed. 1 s throttle; Hop/Airflow must stop and wait on HTTP 403/429 using `retry-after` | [REST API rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) |
-
+| RealWorld apps (gothinkster) | MIT licence (Node: declared in `package.json`; Flask and Laravel: repository licence, archived repositories) | Allowed; files read at a pinned commit, only package names and versions are staged | [node](https://github.com/gothinkster/node-express-realworld-example-app), [flask](https://github.com/gothinkster/flask-realworld-example-app), [laravel](https://github.com/gothinkster/laravel-realworld-example-app) |
+| Private application (`app-private-01`) | Written permission of the owner, including sending package names and versions to OSV, npm, deps.dev, GitHub and EPSS | Allowed under that permission. Proof is kept outside the repository; the workbook Sources sheet holds the reference. Pseudonym in all outputs; lockfile never committed | — |
 | CISA KEV | Distributed under Creative Commons 0 1.0; reuse does not authorise use of the CISA logo or DHS seal | Allowed; no logo used. Checked 26 Nov 2026 | [KEV licence](https://www.cisa.gov/sites/default/files/licenses/kev/license.txt), [kev-data](https://github.com/cisagov/kev-data) |
 | FIRST EPSS | Free, no registration; attribution requested in publications and products; API is for lookup, bulk users should take the daily CSV | Allowed with **attribution** ("EPSS scores: FIRST.org"). Only CVEs of the exposures are requested (lookup, not bulk). Checked 26 Nov 2026 | [EPSS FAQ](https://www.first.org/epss/faq), [EPSS data](https://www.first.org/epss/data), [API](https://api.first.org/epss/) |
 

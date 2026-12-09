@@ -122,5 +122,35 @@ check_value TEST-03 'dep_loader on stg' 'permission denied for schema stg' acces
 before=$(val "$COUNTS")
 must apply_sql
 check_value TEST-17 'Successful SQL reapplication keeps the data' "$before" val "$COUNTS"
+# Lockfile ingestion through Hop (file path) and the four parsers, on synthetic fixtures. Runs last:
+# it adds four applications. GitHub applications are switched off so the test stays offline.
+must psql_ -q -c "UPDATE ops.app_inventory SET active = false WHERE source_kind = 'GITHUB'"
+MAN=",MANIFEST_DIR=/config/workspace/data/manifests/fixtures"
+check_exit TEST-19 'wf_01_repo_to_raw_manifest reads the fixture lockfiles' 0 wf MAN1 wf_01_repo_to_raw_manifest "$MAN"
+check_value TEST-19 'Six fixture files land in raw (text formats kept as text)' '6 files, 2 as text' \
+  val "SELECT count(*) || ' files, ' || count(*) FILTER (WHERE payload ? 'raw_text') || ' as text' FROM raw.api_response WHERE source_system='MANIFEST' AND run_id='MAN1'"
+check_exit TEST-19 'Second run of the same files' 0 wf MAN2 wf_01_repo_to_raw_manifest "$MAN"
+check_value TEST-19 'Second run adds no raw row' '0' \
+  val "SELECT count(*) FROM raw.api_response WHERE source_system='MANIFEST' AND run_id='MAN2'"
+must psql_ -q -c "SELECT * FROM stg.refresh_all()"
+LOCK="SELECT string_agg(package_key || ' ' || version_used || ' ' || CASE WHEN is_dev THEN 'dev' ELSE 'run' END || ' ' || CASE WHEN is_direct THEN 'direct' ELSE 'trans' END, '; ' ORDER BY package_key COLLATE \"C\", version_used COLLATE \"C\") FROM stg.manifest_dependency WHERE project_id = "
+check_value TEST-20 'package-lock.json: dev flag, nested version, alias, git and workspace entries' \
+  'NPM:express 4.17.1 run direct; NPM:jest 29.0.0 dev direct; NPM:qs 6.11.0 dev trans; NPM:qs 6.7.0 run trans; NPM:string-width 4.2.3 run trans' \
+  val "$LOCK 'fixture-npm-01'"
+check_value TEST-20 'Pipfile.lock + Pipfile: develop-only is dev, Pipfile decides direct' \
+  'PYPI:click 7.1.2 run trans; PYPI:flask 1.1.2 run direct; PYPI:pytest 6.0.0 dev direct' val "$LOCK 'fixture-pip-01'"
+check_value TEST-20 'composer.lock + composer.json: packages-dev is dev, require decides direct' \
+  'PACKAGIST:laravel/framework 5.5.0 run direct; PACKAGIST:phpunit/phpunit 6.5.0 dev direct; PACKAGIST:symfony/console 3.4.0 run trans' val "$LOCK 'fixture-php-01'"
+check_value TEST-20 'bun.lock: trailing commas, npm alias, nested key, dev reachability' \
+  'NPM:@types/node 20.1.0 dev direct; NPM:axios 0.21.1 run direct; NPM:esbuild 0.19.12 dev trans; NPM:follow-redirects 1.14.0 run trans; NPM:lodash 4.17.15 run direct; NPM:lodash 4.17.21 dev trans; NPM:minimist 1.2.5 run direct; NPM:tricky 1.0.0 dev trans; NPM:undici-types 5.26.5 dev trans; NPM:vite 5.0.0 dev direct' \
+  val "$LOCK 'fixture-bun-01'"
+check_value TEST-20 'Entries not on a registry are reported, one per fixture (DQ-MAN-01)' \
+  'fixture-bun-01 1; fixture-npm-01 1; fixture-php-01 1; fixture-pip-01 1' \
+  val "SELECT string_agg(project_id || ' ' || n, '; ' ORDER BY project_id) FROM (SELECT project_id, count(*) n FROM stg.v_manifest_unresolved WHERE project_id LIKE 'fixture-%' GROUP BY 1) x"
+must psql_ -q -c "INSERT INTO ops.file_landing VALUES ('MAN3', '/x/manifests/private/Bad Name/bun.lock', '{}')" \
+  -c "SELECT ops.stage_manifest_files('MAN3')"
+check_value TEST-20 'NEGATIVE an unsupported folder name is rejected (HTTP 422)' '422' \
+  val "SELECT http_status FROM ops.ingest_landing WHERE run_id='MAN3'"
+
 echo "RESULT: $PASS passed, $FAIL failed"
 [[ $FAIL -eq 0 ]]

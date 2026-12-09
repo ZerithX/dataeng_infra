@@ -1,0 +1,11 @@
+{
+  "content-hash": "fixture",
+  "packages": [
+    { "name": "laravel/framework", "version": "v5.5.0" },
+    { "name": "symfony/console", "version": "v3.4.0" },
+    { "name": "some/branch-only", "version": "dev-master" }
+  ],
+  "packages-dev": [
+    { "name": "phpunit/phpunit", "version": "6.5.0" }
+  ]
+}

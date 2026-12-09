@@ -1,0 +1,285 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<workflow>
+  <name>wf_01_repo_to_raw_manifest</name>
+  <name_sync_with_filename>Y</name_sync_with_filename>
+  <description>DepRisk SRC-01: application lockfiles to raw</description>
+  <extended_description>Two ways in, one raw table. Public applications (ops.app_inventory, source GITHUB): the generic wf_01_api_to_raw.hwf GETs the lockfile and, for Pipfile.lock / composer.lock, the Pipfile / composer.json that tells which dependencies are direct, at a pinned commit. Private applications: pl_01_file_to_raw_manifest.hpl reads lockfiles placed in workspace/data/manifests/private/&lt;pseudonym&gt;/ (Git-ignored, no token). Both end in raw.api_response as source MANIFEST; text formats (bun.lock, Pipfile) are kept as text. Runs first in the DAG: registry, OSV, deps.dev and EPSS requests come from these lockfiles. Prepared with AI assistance (Claude); reviewed and owned by the group.</extended_description>
+  <workflow_version>0.1</workflow_version>
+  <workflow_status>0</workflow_status>
+  <created_user>-</created_user>
+  <created_date>2026/11/26 15:00:00.000</created_date>
+  <modified_user>-</modified_user>
+  <modified_date>2026/11/26 15:00:00.000</modified_date>
+  <parameters>
+    <parameter>
+      <name>RUN_ID</name>
+      <default_value>MANUAL</default_value>
+      <description>Run id (Airflow run_id)</description>
+    </parameter>
+    <parameter>
+      <name>MANIFEST_DIR</name>
+      <default_value>${PROJECT_HOME}/../data/manifests/private</default_value>
+      <description>Folder of private lockfiles, one sub-folder per application pseudonym</description>
+    </parameter>
+  </parameters>
+  <actions>
+    <action>
+      <name>Start</name>
+      <description></description>
+      <type>SPECIAL</type>
+      <attributes />
+      <repeat>N</repeat>
+      <schedulerType>0</schedulerType>
+      <intervalSeconds>0</intervalSeconds>
+      <intervalMinutes>60</intervalMinutes>
+      <hour>12</hour>
+      <minutes>0</minutes>
+      <weekDay>1</weekDay>
+      <DayOfMonth>1</DayOfMonth>
+      <parallel>N</parallel>
+      <xloc>48</xloc>
+      <yloc>96</yloc>
+      <attributes_hac />
+    </action>
+    <action>
+      <name>Lockfiles from GitHub</name>
+      <description>Generic GET ingestion, SOURCE_SYSTEM MANIFEST: lockfiles of the GITHUB applications in ops.app_inventory (pinned commit)</description>
+      <type>WORKFLOW</type>
+      <attributes />
+      <filename>${PROJECT_HOME}/workflows/wf_01_api_to_raw.hwf</filename>
+      <params_from_previous>N</params_from_previous>
+      <exec_per_row>N</exec_per_row>
+      <set_logfile>N</set_logfile>
+      <logfile />
+      <logext />
+      <add_date>N</add_date>
+      <add_time>N</add_time>
+      <loglevel>Basic</loglevel>
+      <set_append_logfile>N</set_append_logfile>
+      <wait_until_finished>Y</wait_until_finished>
+      <create_parent_folder>N</create_parent_folder>
+      <run_configuration>local</run_configuration>
+      <parameters>
+        <pass_all_parameters>Y</pass_all_parameters>
+        <parameter>
+          <name>SOURCE_SYSTEM</name>
+          <stream_name />
+          <value>MANIFEST</value>
+        </parameter>
+      </parameters>
+      <parallel>N</parallel>
+      <xloc>224</xloc>
+      <yloc>96</yloc>
+      <attributes_hac />
+    </action>
+    <action>
+      <name>Clear file landing</name>
+      <description>Remove file rows of an earlier attempt of the same run</description>
+      <type>SQL</type>
+      <attributes />
+      <sql>DELETE FROM ops.file_landing WHERE run_id = '${RUN_ID}';</sql>
+      <useVariableSubstitution>Y</useVariableSubstitution>
+      <sqlfromfile>N</sqlfromfile>
+      <sqlfilename />
+      <sendOneStatement>Y</sendOneStatement>
+      <connection>lab-postgres</connection>
+      <parallel>N</parallel>
+      <xloc>400</xloc>
+      <yloc>96</yloc>
+      <attributes_hac />
+    </action>
+    <action>
+      <name>pl_01_file_to_raw_manifest.hpl</name>
+      <description>Read the local lockfiles of private applications</description>
+      <type>PIPELINE</type>
+      <attributes />
+      <filename>${PROJECT_HOME}/pipelines/pl_01_file_to_raw_manifest.hpl</filename>
+      <params_from_previous>N</params_from_previous>
+      <exec_per_row>N</exec_per_row>
+      <clear_rows>N</clear_rows>
+      <clear_files>N</clear_files>
+      <set_logfile>N</set_logfile>
+      <logfile />
+      <logext />
+      <add_date>N</add_date>
+      <add_time>N</add_time>
+      <loglevel>Basic</loglevel>
+      <set_append_logfile>N</set_append_logfile>
+      <wait_until_finished>Y</wait_until_finished>
+      <create_parent_folder>N</create_parent_folder>
+      <run_configuration>local</run_configuration>
+      <parameters>
+        <pass_all_parameters>Y</pass_all_parameters>
+      </parameters>
+      <parallel>N</parallel>
+      <xloc>576</xloc>
+      <yloc>96</yloc>
+      <attributes_hac />
+    </action>
+    <action>
+      <name>Stage files</name>
+      <description>File rows become landing rows (HTTP 200, or 422 for an unsupported path)</description>
+      <type>SQL</type>
+      <attributes />
+      <sql>SELECT ops.stage_manifest_files('${RUN_ID}');</sql>
+      <useVariableSubstitution>Y</useVariableSubstitution>
+      <sqlfromfile>N</sqlfromfile>
+      <sqlfilename />
+      <sendOneStatement>Y</sendOneStatement>
+      <connection>lab-postgres</connection>
+      <parallel>N</parallel>
+      <xloc>752</xloc>
+      <yloc>96</yloc>
+      <attributes_hac />
+    </action>
+    <action>
+      <name>Publish files</name>
+      <description>Landing -&gt; raw.api_response (dedup by SHA-256) and ops.load_log</description>
+      <type>SQL</type>
+      <attributes />
+      <sql>SELECT * FROM ops.publish_landing('${RUN_ID}', 'MANIFEST');</sql>
+      <useVariableSubstitution>Y</useVariableSubstitution>
+      <sqlfromfile>N</sqlfromfile>
+      <sqlfilename />
+      <sendOneStatement>Y</sendOneStatement>
+      <connection>lab-postgres</connection>
+      <parallel>N</parallel>
+      <xloc>928</xloc>
+      <yloc>96</yloc>
+      <attributes_hac />
+    </action>
+    <action>
+      <name>Check failures</name>
+      <description>Raises if a lockfile request or file FAILED</description>
+      <type>SQL</type>
+      <attributes />
+      <sql>SELECT ops.assert_ingest_ok('${RUN_ID}', 'MANIFEST');</sql>
+      <useVariableSubstitution>Y</useVariableSubstitution>
+      <sqlfromfile>N</sqlfromfile>
+      <sqlfilename />
+      <sendOneStatement>Y</sendOneStatement>
+      <connection>lab-postgres</connection>
+      <parallel>N</parallel>
+      <xloc>1104</xloc>
+      <yloc>96</yloc>
+      <attributes_hac />
+    </action>
+    <action>
+      <name>Success</name>
+      <description></description>
+      <type>SUCCESS</type>
+      <attributes />
+      <parallel>N</parallel>
+      <xloc>1280</xloc>
+      <yloc>96</yloc>
+      <attributes_hac />
+    </action>
+    <action>
+      <name>Abort</name>
+      <description>Mark the run as failed for Airflow</description>
+      <type>ABORT</type>
+      <attributes />
+      <message>Manifest ingestion failed (${RUN_ID}); see ops.load_log</message>
+      <always_log_rows>N</always_log_rows>
+      <parallel>N</parallel>
+      <xloc>576</xloc>
+      <yloc>272</yloc>
+      <attributes_hac />
+    </action>
+  </actions>
+  <hops>
+    <hop>
+      <from>Lockfiles from GitHub</from>
+      <to>Abort</to>
+      <enabled>Y</enabled>
+      <evaluation>N</evaluation>
+      <unconditional>N</unconditional>
+    </hop>
+    <hop>
+      <from>Start</from>
+      <to>Lockfiles from GitHub</to>
+      <enabled>Y</enabled>
+      <evaluation>Y</evaluation>
+      <unconditional>Y</unconditional>
+    </hop>
+    <hop>
+      <from>Lockfiles from GitHub</from>
+      <to>Clear file landing</to>
+      <enabled>Y</enabled>
+      <evaluation>Y</evaluation>
+      <unconditional>N</unconditional>
+    </hop>
+    <hop>
+      <from>Clear file landing</from>
+      <to>Abort</to>
+      <enabled>Y</enabled>
+      <evaluation>N</evaluation>
+      <unconditional>N</unconditional>
+    </hop>
+    <hop>
+      <from>Clear file landing</from>
+      <to>pl_01_file_to_raw_manifest.hpl</to>
+      <enabled>Y</enabled>
+      <evaluation>Y</evaluation>
+      <unconditional>N</unconditional>
+    </hop>
+    <hop>
+      <from>pl_01_file_to_raw_manifest.hpl</from>
+      <to>Abort</to>
+      <enabled>Y</enabled>
+      <evaluation>N</evaluation>
+      <unconditional>N</unconditional>
+    </hop>
+    <hop>
+      <from>pl_01_file_to_raw_manifest.hpl</from>
+      <to>Stage files</to>
+      <enabled>Y</enabled>
+      <evaluation>Y</evaluation>
+      <unconditional>N</unconditional>
+    </hop>
+    <hop>
+      <from>Stage files</from>
+      <to>Abort</to>
+      <enabled>Y</enabled>
+      <evaluation>N</evaluation>
+      <unconditional>N</unconditional>
+    </hop>
+    <hop>
+      <from>Stage files</from>
+      <to>Publish files</to>
+      <enabled>Y</enabled>
+      <evaluation>Y</evaluation>
+      <unconditional>N</unconditional>
+    </hop>
+    <hop>
+      <from>Publish files</from>
+      <to>Abort</to>
+      <enabled>Y</enabled>
+      <evaluation>N</evaluation>
+      <unconditional>N</unconditional>
+    </hop>
+    <hop>
+      <from>Publish files</from>
+      <to>Check failures</to>
+      <enabled>Y</enabled>
+      <evaluation>Y</evaluation>
+      <unconditional>N</unconditional>
+    </hop>
+    <hop>
+      <from>Check failures</from>
+      <to>Abort</to>
+      <enabled>Y</enabled>
+      <evaluation>N</evaluation>
+      <unconditional>N</unconditional>
+    </hop>
+    <hop>
+      <from>Check failures</from>
+      <to>Success</to>
+      <enabled>Y</enabled>
+      <evaluation>Y</evaluation>
+      <unconditional>N</unconditional>
+    </hop>
+  </hops>
+  <notepads />
+  <attributes />
+</workflow>
