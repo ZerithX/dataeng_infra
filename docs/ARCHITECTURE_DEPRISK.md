@@ -8,27 +8,28 @@ Version 0.1 · 12 November 2026 · prepared with AI assistance (Claude), reviewe
 
 | Layer | Objects | Responsibility | Never does |
 | --- | --- | --- | --- |
-| Source | SRC-01..05 | Provide data through read-only calls or files | Receive writes from us |
+| Source | 9 systems (`SRC-01`, `SRC-02A/B/C`, `SRC-03..07`) | Provide lockfiles, package releases, advisories, repo health, KEV and EPSS read-only | Receive writes from us |
 | Raw | `raw.api_response` | Keep every response as received (JSONB), with request key, request body and SHA-256; append-only | Change or delete data |
-| Staging | 19 `stg.*` tables | Flatten JSON, cast types, convert to UTC, normalise names (PEP 503, `v` prefix), upsert on natural keys | Merge identities across sources |
+| Staging | 19 `stg.*` tables + 4 lockfile parsers | Flatten JSON/JSONC/TOML, cast types, convert to UTC, normalise names (PEP 503, `v` prefix), upsert on natural keys | Merge identities across sources |
 | Master data | `mdm.package_identity`, `mdm.vuln_identity` | One identity per package (name ↔ purl ↔ repository) and per vulnerability (CVE ↔ GHSA ↔ PYSEC) | Hide conflicts: they are labelled (`CONFLICT`, `RESOLVED_BY_GITHUB`) |
-| Quality | `dq.rule_catalog`, `dq.quarantine`, `dq.scorecard` | Evaluate 8 rules per run; quarantine failing records; block the mart on CRITICAL failures | Delete failing records |
-| Reconciliation | `ops.reconciliation` | Compare sources (REC-ADV-01, REC-REL-01) and the alias merge (REC-VUL-01) | Silently accept mismatches |
-| Mart | `mart.*` (4 facts, 8 dimensions) | Star schema with declared grain and SCD Type 2 for packages | Expose raw or staging columns |
-| Serving | `semantic.*` views | KPI answers for the consumer through role `analyst_ro` | Grant access to other schemas |
-| Operations | `ops.endpoint_registry`, `ops.load_log`, `ops.pipeline_runs` | Drive ingestion from metadata; watermark; run log | Store secrets |
+| Quality | `dq.rule_catalog`, `dq.quarantine`, `dq.scorecard` | Evaluate 12 DQ rules per run; quarantine failing records; block the mart on CRITICAL failures | Delete failing records |
+| Reconciliation | `ops.reconciliation` | Compare sources (`REC-ADV-01`, `REC-REL-01`, `REC-EPSS-01`), alias merge (`REC-VUL-01`), and stg ↔ mart (`REC-ROW-01`, `REC-SUM-01`) | Silently accept mismatches |
+| Mart | `mart.*` (4 facts, 8 dimensions) | Star schema with declared grain, KEV/EPSS-aware priority, and SCD Type 2 for packages | Expose raw or staging columns |
+| Serving | `semantic.*` views + Superset BI | KPI answers (`KPI-01..06`, `v_fix_queue`) for the consumer through role `analyst_ro` | Grant access to other schemas |
+| Operations | `ops.endpoint_registry`, `ops.app_inventory`, `ops.load_log`, `ops.pipeline_runs`, `ops.step_log`, `ops.snapshot_context`, `ops.freshness_log` | Drive ingestion from metadata; watermark & 23h TTL; run/step/freshness logs | Store secrets |
 
 ## 2. Data flow and schedule
 
-Airflow DAG `dep_risk` runs daily at 03:17 WIB and triggers one Hop workflow per step:
+Airflow 3 DAG `dep_risk` runs daily at 03:17 WIB (`17 20 * * *` UTC, off the hour for Packagist) and triggers one Hop workflow per step:
 
-1. `load_manifests` (SRC-01) — re-read only when the file hash changes.
-2. `ingest_registry` (SRC-02) — PyPI, npm, Packagist per package in the manifests.
-3. `ingest_osv` (SRC-03) — one `querybatch` with the exact pinned versions, then `GET /v1/vulns/{id}` for ids whose `modified` is newer than the watermark.
-4. `ingest_depsdev` (SRC-04) and `ingest_github` (SRC-05) — after step 2, because repository URLs come from the registries.
-5. `raw_to_staging` → `identity_crosswalk` → `quality_gate` → `build_mart` → `reconcile_and_freshness`.
+1. `load_manifests` (`SRC-01`) — fetches pinned public RealWorld lockfiles from GitHub raw and reads Git-ignored private lockfiles (`bun.lock`) from disk.
+2. Parallel independent branches:
+   - `ingest_registry` (`SRC-02A/B/C`: PyPI, npm, Packagist) → `ingest_depsdev` (`SRC-04`) → `ingest_github` (`SRC-05`, sequential after `depsdev` because GitHub needs candidate URLs from both registries and deps.dev per ADR-04).
+   - `ingest_osv` (`SRC-03`: querybatch POST per 1,000 versions + watermarked advisory GET) → `ingest_epss` (`SRC-07`: lookup CVEs from OSV, 80 per call).
+   - `ingest_kev` (`SRC-06`: full CISA KEV JSON catalog, independent of upstream).
+3. Strictly sequential downstream: `raw_to_staging` (`wf_02`) → `identity_crosswalk` (`wf_03`) → `quality_gate` (`wf_04`) → `build_mart` (`wf_05` + Hop SCD2) → `reconcile_and_freshness` (`wf_06`).
 
-Retries live in Airflow only (2 retries, 5 minutes apart). The load log is written only after a request succeeds, so a failed run resumes where it stopped.
+Retries live in Airflow only (2 retries, 5 minutes apart). Partial landing rows are published before aborting, so a retry with the same `RUN_ID` resumes without duplicate rows.
 
 ## 3. Architecture decision records
 
@@ -84,6 +85,12 @@ Retries live in Airflow only (2 retries, 5 minutes apart). The load log is writt
 - **Alternatives:** (A) fetch the private repository through the GitHub API with a fine-grained token; keep the three G1 sample manifests; parse only `package.json` / `requirements.txt` ranges.
 - **Rationale:** a pinned SHA makes reruns read the same bytes; three ecosystems keep PyPI and Packagist active, so all source systems carry real data. Option B needs no token with access to a private repository and never stores the real repository name. Lockfiles give exact versions, which OSV needs.
 - **Consequences:** the private file is refreshed by hand, not on schedule. Raw stays JSONB: non-JSON lockfiles (`bun.lock`, `Pipfile`) are wrapped as `{"raw_text": ...}`. A lockfile that yields no dependency fails DQ-MAN-02 (CRITICAL); git, file and workspace entries are reported by DQ-MAN-01 instead of being sent to OSV. The G1 sample applications stay in raw with `active = false`; semantic views show active applications only.
+
+### ADR-09 — 23-hour freshness-TTL incremental skip for slow rate-limited APIs
+- **Decision:** `pl_01_api_to_raw_rest.hpl` and `pl_01_api_to_raw_github.hpl` skip requests to `PYPI`, `NPM`, `PACKAGIST`, `DEPSDEV`, and `GITHUB` whose `ops.load_log.last_success_at` is within the last 23 hours, while always fetching newly added dependencies and daily-changing fast sources (`MANIFEST`, `OSV`, `KEV`, `EPSS`).
+- **Alternatives:** full re-fetch on every new `RUN_ID` (~55–60 min for 1,703 dependencies due to mandatory 1 req/s npm & GitHub throttles); lowering the npm throttle below 1 req/s (forbidden by npm crawler policy).
+- **Rationale:** keeps full compliance with external rate limits and the 24-hour daily freshness SLO while reducing same-day reruns and live demonstrations from ~55 minutes to ~2–3 minutes.
+- **Consequences:** scheduled daily runs (24 hours apart) still perform a full refresh; same-day manual reruns refresh only new packages plus OSV/KEV/EPSS/manifests. See `docs/RUNBOOK_AND_DATAOPS.md` for measured cold vs warm baselines.
 
 ## 4. Non-functional targets (proposed, to confirm at G6)
 
