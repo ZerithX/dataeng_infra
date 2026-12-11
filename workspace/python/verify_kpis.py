@@ -190,7 +190,7 @@ def parse_bun_lock(text):
     reached, todo = set(), [n for n in runtime_roots if n in packages]
     while todo:                                   # nested key "K/N" wins over the top-level "N"
         key = todo.pop()
-        if key in reached:
+        if key in reached or key not in packages:
             continue
         reached.add(key)
         meta = packages[key][2] if len(packages[key]) > 2 and isinstance(packages[key][2], dict) else {}

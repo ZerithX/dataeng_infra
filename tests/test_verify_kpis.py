@@ -55,6 +55,11 @@ class VerifyKpisTests(unittest.TestCase):
     def test_numeric_mismatch_fails(self):
         self.assertGreater(self.verify([("KPI-01", "app-a", "2026-11-25", 3)] + self.rows[1:])[0], 0)
 
+    def test_bun_lock_skips_uninstalled_optional_peer_dep(self):
+        sample = '{"workspaces":{"":{"dependencies":{"pkg-a":"^1.0.0"}}},"packages":{"pkg-a":["pkg-a@1.0.0","",{"peerDependencies":{"missing-peer":"^2.0.0"}}]}}'
+        parsed = verify_kpis.parse_bun_lock(sample)
+        self.assertEqual(parsed, {("NPM:pkg-a", "1.0.0"): (False, True)})
+
 
 if __name__ == "__main__":
     unittest.main()

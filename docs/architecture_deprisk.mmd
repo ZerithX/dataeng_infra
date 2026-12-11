@@ -1,33 +1,38 @@
 flowchart LR
-  subgraph SRC["Sources (read-only, public)"]
+  subgraph SRC["9 Read-Only Data Sources"]
     direction TB
-    S1["SRC-01 Manifests<br/>requirements.txt · package.json · composer.json"]
-    S2["SRC-02 Registries<br/>PyPI · npm · Packagist"]
-    S3["SRC-03 OSV.dev<br/>advisories · aliases · fixed versions"]
-    S4["SRC-04 deps.dev<br/>versions · advisory keys · Scorecard"]
-    S5["SRC-05 GitHub API<br/>repository health (token in .env)"]
+    S1["SRC-01 Lockfiles<br/>package-lock · Pipfile.lock · composer.lock · bun.lock"]
+    S2A["SRC-02A PyPI JSON API"]
+    S2B["SRC-02B npm Registry API (1 req/s)"]
+    S2C["SRC-02C Packagist p2 API"]
+    S3["SRC-03 OSV.dev<br/>POST querybatch + GET vulns"]
+    S4["SRC-04 deps.dev API v3<br/>versions · projects · Scorecard"]
+    S5["SRC-05 GitHub REST API<br/>repo health (token in .env)"]
+    S6["SRC-06 CISA KEV Catalog (CC0)"]
+    S7["SRC-07 FIRST EPSS API (CVE lookup)"]
   end
 
-  subgraph PG["PostgreSQL labdata (Docker)"]
+  subgraph ORCH["Orchestration & ETL/ELT"]
     direction TB
-    RAW["raw.api_response<br/>JSONB as received · append-only"]
-    STG["stg · 19 tables<br/>PEP 503 names · UTC · strip 'v'"]
-    MDM["mdm · crosswalks<br/>package_identity · vuln_identity (CVE key)"]
-    DQ["dq · 8 rules<br/>quarantine · scorecard"]
-    MART["mart · star schema<br/>4 facts · 8 dimensions (SCD2 package)"]
-    SEM["semantic views<br/>KPI-01..03 · read-only"]
-    REC["ops.reconciliation<br/>REC-ADV-01 · REC-VUL-01 · REC-REL-01"]
+    AF["Airflow 3 DAG dep_risk<br/>daily 03:17 WIB · 2x retry (5m)"] -->|triggers 12 tasks| HOP["Apache Hop 2.19<br/>13 .hwf + 5 .hpl (SCD2, REST, File)"]
+  end
+
+  subgraph PG["PostgreSQL 16 (labdata)"]
+    direction TB
+    RAW["raw.api_response<br/>JSONB append-only · SHA-256"]
+    STG["stg · 19 tables + 4 lockfile parsers<br/>PEP 503 · UTC · is_dev / is_direct"]
+    MDM["mdm · crosswalks<br/>package_identity · vuln_identity (CVE)"]
+    DQ["dq · 12 rules<br/>quarantine · scorecard · gate"]
+    MART["mart · star schema<br/>4 facts · 8 dims (SCD2 dim_package)"]
+    SEM["semantic.* views<br/>KPI-01..06 · v_fix_queue"]
+    OPS["ops.* DataOps<br/>reconciliation · step_log · freshness_log"]
     RAW --> STG --> MDM --> DQ --> MART --> SEM
-    MDM --> REC
+    MDM --> OPS
+    MART --> OPS
   end
 
-  CON["Consumer<br/>technical lead<br/>Superset / notebook · role analyst_ro"]
+  CON["Consumer BI<br/>Apache Superset (11 charts)<br/>role: analyst_ro (semantic.* only)"]
 
-  subgraph ORCH["Orchestration"]
-    direction LR
-    AF["Airflow DAG dep_risk<br/>daily 03:00 WIB · retries"] -->|trigger| HOP["Apache Hop<br/>hop-run per workflow"]
-  end
-
-  SRC -->|"Hop ingestion · watermark: OSV modified, release time"| RAW
-  SEM --> CON
-  HOP -.->|runs every step| PG
+  SRC -->|"Hop ingestion · OSV watermark + 23h TTL"| RAW
+  HOP -.->|"executes wf_01..wf_06"| PG
+  SEM -->|"least privilege"| CON

@@ -1,0 +1,172 @@
+EV-G6-01: Full Airflow 3 DAG (dep_risk) E2E run - 9 sources, 4 apps (3 RealWorld + private bun.lock), auto-retry recovery, 9/9 freshness MET
+Captured: 2026-12-09T06:07:56Z | Branch: main (de19759) | Airflow RUN_ID: scheduled__2026-12-08T20:17:00+00:00
+Owner: Radya Muhammad Ikmal (prepared with AI assistance, reviewed by group)
+
+== 1. Raw Inventory Across All 9 Active Sources
+ source_system | raw_rows | distinct_keys |         latest_fetch          
+---------------+----------+---------------+-------------------------------
+ DEPSDEV       |     2856 |          2408 | 2026-12-09 12:14:48.641667+07
+ EPSS          |       13 |            11 | 2026-12-09 11:49:17.322863+07
+ GITHUB        |     1590 |           958 | 2026-12-09 12:43:37.522413+07
+ KEV           |        2 |             1 | 2026-12-09 11:42:49.937695+07
+ MANIFEST      |        9 |             9 | 2026-12-09 11:42:54.125685+07
+ NPM           |     1491 |          1317 | 2026-12-09 12:05:04.489744+07
+ OSV           |      513 |           505 | 2026-12-09 11:48:59.305416+07
+ PACKAGIST     |      118 |            92 | 2026-12-09 12:05:21.470505+07
+ PYPI          |       62 |            55 | 2026-12-09 12:05:41.669259+07
+(9 rows)
+
+
+== 2. Airflow DAG Run Log in ops.pipeline_runs (includes auto-retry recovery on OSV & GITHUB)
+     pipeline_name     |   source_system    | status  | rows_processed | rows_rejected | dur_s |                            message                            
+-----------------------+--------------------+---------+----------------+---------------+-------+---------------------------------------------------------------
+ wf_01_api_to_raw      | KEV                | SUCCESS |              1 |               |  0.00 | 1 requests: 1 new, 0 unchanged, 0 not found, 0 failed
+ wf_01_api_to_raw      | MANIFEST           | SUCCESS |              0 |               |  0.00 | 5 requests: 0 new, 5 unchanged, 0 not found, 0 failed
+ wf_01_api_to_raw      | MANIFEST           | SUCCESS |              1 |               |  0.00 | 1 requests: 1 new, 0 unchanged, 0 not found, 0 failed
+ wf_01_api_to_raw      | OSV                | SUCCESS |              0 |               |  0.00 | 0 requests: 0 new, 0 unchanged, 0 not found, 0 failed
+ wf_01_api_to_raw      | OSV                | SUCCESS |              2 |               |  0.00 | 2 requests: 2 new, 0 unchanged, 0 not found, 0 failed
+ wf_01_api_to_raw      | OSV                | SUCCESS |             31 |               |  0.00 | 31 requests: 31 new, 0 unchanged, 0 not found, 0 failed
+ wf_01_api_to_raw      | EPSS               | SUCCESS |              5 |               |  0.00 | 5 requests: 5 new, 0 unchanged, 0 not found, 0 failed
+ wf_01_api_to_raw      | PYPI;NPM;PACKAGIST | SUCCESS |            815 |               |  0.00 | 1451 requests: 815 new, 636 unchanged, 0 not found, 0 failed
+ wf_01_api_to_raw      | DEPSDEV            | SUCCESS |           1193 |               |  0.00 | 2012 requests: 1193 new, 819 unchanged, 0 not found, 0 failed
+ wf_01_api_to_raw      | DEPSDEV            | SUCCESS |            380 |               |  0.00 | 389 requests: 380 new, 0 unchanged, 9 not found, 0 failed
+ wf_01_api_to_raw      | GITHUB             | SUCCESS |            536 |               |  0.00 | 554 requests: 536 new, 16 unchanged, 2 not found, 0 failed
+ wf_01_api_to_raw      | GITHUB             | SUCCESS |            401 |               |  0.00 | 413 requests: 401 new, 5 unchanged, 7 not found, 0 failed
+ wf_04_dq_quality_gate |                    | SUCCESS |                |               |  4.50 | 0 step(s) logged, raw<=8502
+ wf_05_stg_to_mart     |                    | SUCCESS |         536131 |             0 | 16.96 | 9 step(s) logged, raw<=8502
+ wf_06_reconcile       |                    | SUCCESS |                |               |  1.85 | 0 step(s) logged, raw<=8502
+(15 rows)
+
+
+== 3. Freshness SLO Log (9/9 Sources MET <= 24h)
+ source_system |        last_success_at        | age_hours | slo_hours | slo_status 
+---------------+-------------------------------+-----------+-----------+------------
+ DEPSDEV       | 2026-12-09 12:14:48.641667+07 |       0.5 |        24 | MET
+ EPSS          | 2026-12-09 11:49:17.322863+07 |       0.9 |        24 | MET
+ GITHUB        | 2026-12-09 12:43:37.522413+07 |       0.0 |        24 | MET
+ KEV           | 2026-12-09 11:42:49.937695+07 |       1.0 |        24 | MET
+ MANIFEST      | 2026-12-09 11:42:54.125685+07 |       1.0 |        24 | MET
+ NPM           | 2026-12-09 12:05:04.489744+07 |       0.7 |        24 | MET
+ OSV           | 2026-12-09 11:48:59.305416+07 |       0.9 |        24 | MET
+ PACKAGIST     | 2026-12-09 12:05:22.430794+07 |       0.7 |        24 | MET
+ PYPI          | 2026-12-09 12:05:43.342857+07 |       0.7 |        24 | MET
+(9 rows)
+
+
+== 4. Active Applications Parsed (4 apps, pseudonymized private bun.lock)
+    project_id     | ecosystem | total_deps | runtime_deps | dev_deps | direct_deps 
+-------------------+-----------+------------+--------------+----------+-------------
+ private           | npm       |        835 |          545 |      290 |          45
+ realworld-flask   | PyPI      |         45 |           32 |       13 |          20
+ realworld-laravel | Packagist |         90 |           47 |       43 |           9
+ realworld-node    | npm       |        733 |          103 |      630 |          39
+(4 rows)
+
+
+== 5. Data Quality Scorecard & Reconciliation Summary
+  rule_id   |           dataset           | checked_rows | passed_rows | failed_rows | pass_pct 
+------------+-----------------------------+--------------+-------------+-------------+----------
+ DQ-EPSS-01 | stg.epss_score              |          357 |         357 |           0 |   100.00
+ DQ-KEV-01  | stg.kev_vulnerability       |         1815 |        1815 |           0 |   100.00
+ DQ-LIC-01  | registry packages           |         1459 |        1453 |           6 |    99.59
+ DQ-MAN-01  | stg.manifest_entries()      |         1791 |        1791 |           0 |   100.00
+ DQ-MAN-02  | raw.api_response (MANIFEST) |            4 |           4 |           0 |   100.00
+ DQ-PKG-01  | stg.manifest_dependency     |           20 |          20 |           0 |   100.00
+ DQ-REL-01  | stg.v_registry_release      |         1703 |        1703 |           0 |   100.00
+ DQ-REPO-01 | mdm.package_identity        |         1452 |        1447 |           5 |    99.66
+ DQ-VER-01  | stg.manifest_dependency     |         1703 |        1703 |           0 |   100.00
+ DQ-VUL-01  | mdm.vuln_identity           |          432 |         432 |           0 |   100.00
+ DQ-VUL-02  | mdm.vuln_identity           |          501 |         493 |           8 |    98.40
+ DQ-VUL-03  | stg.osv_vulnerability       |          574 |         574 |           0 |   100.00
+(12 rows)
+
+  check_id   |  status   | scopes | sum_expected  |  sum_actual   
+-------------+-----------+--------+---------------+---------------
+ REC-ADV-01  | EXCEPTION |     98 |             0 |            81
+ REC-ADV-01  | FAIL      |      2 |             2 |             0
+ REC-ADV-01  | PASS      |   1556 |           225 |           225
+ REC-EPSS-01 | EXCEPTION |      1 |           358 |           357
+ REC-REL-01  | EXCEPTION |      8 |   11890107737 |              
+ REC-REL-01  | FAIL      |      3 |    4584695017 |    4539020417
+ REC-REL-01  | PASS      |   1571 | 2646894882009 | 2646894882507
+ REC-ROW-01  | PASS      |      4 |          1703 |          1703
+ REC-SUM-01  | PASS      |      4 |           252 |           252
+ REC-VUL-01  | PASS      |      1 |           574 |           432
+(10 rows)
+
+  check_id   |            scope_key            | expected | actual | difference |  status   
+-------------+---------------------------------+----------+--------+------------+-----------
+ REC-EPSS-01 | CVEs of exposed vulnerabilities |      358 |    357 |         -1 | EXCEPTION
+ REC-ROW-01  | private                         |      835 |    835 |          0 | PASS
+ REC-ROW-01  | realworld-flask                 |       45 |     45 |          0 | PASS
+ REC-ROW-01  | realworld-laravel               |       90 |     90 |          0 | PASS
+ REC-ROW-01  | realworld-node                  |      733 |    733 |          0 | PASS
+ REC-SUM-01  | private                         |        5 |      5 |          0 | PASS
+ REC-SUM-01  | realworld-flask                 |       63 |     63 |          0 | PASS
+ REC-SUM-01  | realworld-laravel               |       65 |     65 |          0 | PASS
+ REC-SUM-01  | realworld-node                  |      119 |    119 |          0 | PASS
+ REC-VUL-01  | all pinned versions             |      574 |    432 |       -142 | PASS
+(10 rows)
+
+
+== 6. Semantic KPIs (4 Active Applications, latest snapshot)
+ kpi_id |    application    | snapshot_date | value  |            unit             
+--------+-------------------+---------------+--------+-----------------------------
+ KPI-01 | private           | 2026-12-09    |      3 | vulnerabilities
+ KPI-01 | realworld-flask   | 2026-12-09    |     50 | vulnerabilities
+ KPI-01 | realworld-laravel | 2026-12-09    |     52 | vulnerabilities
+ KPI-01 | realworld-node    | 2026-12-09    |     53 | vulnerabilities
+ KPI-02 | private           | 2026-12-09    |     10 | days
+ KPI-02 | realworld-flask   | 2026-12-09    |  802.5 | days
+ KPI-02 | realworld-laravel | 2026-12-09    |    113 | days
+ KPI-02 | realworld-node    | 2026-12-09    |    233 | days
+ KPI-03 | private           | 2026-12-09    |   5.37 | years
+ KPI-03 | realworld-flask   | 2026-12-09    | 122.38 | years
+ KPI-03 | realworld-laravel | 2026-12-09    |  28.05 | years
+ KPI-03 | realworld-node    | 2026-12-09    |  49.07 | years
+ KPI-04 | private           | 2026-12-09    |  62.46 | %
+ KPI-04 | realworld-flask   | 2026-12-09    |  34.62 | %
+ KPI-04 | realworld-laravel | 2026-12-09    | 100.00 | %
+ KPI-04 | realworld-node    | 2026-12-09    |  51.21 | %
+ KPI-05 | private           | 2026-12-09    | 100.00 | %
+ KPI-05 | realworld-flask   | 2026-12-09    |  96.83 | %
+ KPI-05 | realworld-laravel | 2026-12-09    | 100.00 | %
+ KPI-05 | realworld-node    | 2026-12-09    | 100.00 | %
+ KPI-06 | private           | 2026-12-09    |      3 | package-vulnerability pairs
+ KPI-06 | realworld-flask   | 2026-12-09    |     24 | package-vulnerability pairs
+ KPI-06 | realworld-laravel | 2026-12-09    |     15 | package-vulnerability pairs
+ KPI-06 | realworld-node    | 2026-12-09    |     23 | package-vulnerability pairs
+(24 rows)
+
+
+== 7. Independent KPI Verification (verify_kpis.py)
+Traceback (most recent call last):
+  File "/config/workspace/python/verify_kpis.py", line 333, in <module>
+    main()
+    ~~~~^^
+  File "/config/workspace/python/verify_kpis.py", line 275, in main
+    apps = applications(cur)
+  File "/config/workspace/python/verify_kpis.py", line 241, in applications
+    apps[app] = parse_bun_lock(text("bun.lock"))
+                ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "/config/workspace/python/verify_kpis.py", line 196, in parse_bun_lock
+    meta = packages[key][2] if len(packages[key]) > 2 and isinstance(packages[key][2], dict) else {}
+                                   ~~~~~~~~^^^^^
+KeyError: '@react-email/render'
+verify_kpis.py exit code: 1
+
+== 8. Airflow Scheduler Task Completions & Auto-Retry Evidence (TEST-08 Recovery: ingest_osv & ingest_github)
+airflow-1  | scheduler  | 2026-12-09T04:42:51.124549Z [info     ] TaskInstance Finished: dag_id=dep_risk, task_id=ingest_kev, run_id=scheduled__2026-12-08T20:17:00+00:00, map_index=-1, run_start_date=2026-12-09 04:42:32.539740+00:00, run_end_date=2026-12-09 04:42:50.619285+00:00, run_duration=36.079, state=success, executor=LocalExecutor(parallelism=32), executor_state=success, try_number=1, max_tries=2, pool=default_pool, queue=default, priority_weight=6, operator=BashOperator, queued_dttm=2026-12-09 04:42:32.363077+00:00, scheduled_dttm=2026-12-09 04:42:32.342233+00:00,queued_by_job_id=2, pid=320 [airflow.jobs.scheduler_job_runner.SchedulerJobRunner] loc=scheduler_job_runner.py:864
+airflow-1  | scheduler  | 2026-12-09T04:42:55.246174Z [info     ] TaskInstance Finished: dag_id=dep_risk, task_id=load_manifests, run_id=scheduled__2026-12-08T20:17:00+00:00, map_index=-1, run_start_date=2026-12-09 04:42:32.527413+00:00, run_end_date=2026-12-09 04:42:54.486112+00:00, run_duration=43.959, state=success, executor=LocalExecutor(parallelism=32), executor_state=success, try_number=1, max_tries=2, pool=default_pool, queue=default, priority_weight=11, operator=BashOperator, queued_dttm=2026-12-09 04:42:32.363077+00:00, scheduled_dttm=2026-12-09 04:42:32.342233+00:00,queued_by_job_id=2, pid=319 [airflow.jobs.scheduler_job_runner.SchedulerJobRunner] loc=scheduler_job_runner.py:864
+airflow-1  | scheduler  | 2026-12-09T04:43:24.456563Z [info     ] TaskInstance Finished: dag_id=dep_risk, task_id=ingest_osv, run_id=scheduled__2026-12-08T20:17:00+00:00, map_index=-1, run_start_date=2026-12-09 04:42:55.256852+00:00, run_end_date=2026-12-09 04:43:23.557544+00:00, run_duration=28.300692, state=up_for_retry, executor=LocalExecutor(parallelism=32), executor_state=success, try_number=1, max_tries=2, pool=default_pool, queue=default, priority_weight=7, operator=BashOperator, queued_dttm=2026-12-09 04:42:55.220207+00:00, scheduled_dttm=2026-12-09 04:42:55.194465+00:00,queued_by_job_id=2, pid=483 [airflow.jobs.scheduler_job_runner.SchedulerJobRunner] loc=scheduler_job_runner.py:864
+airflow-1  | scheduler  | 2026-12-09T04:49:01.527135Z [info     ] TaskInstance Finished: dag_id=dep_risk, task_id=ingest_osv, run_id=scheduled__2026-12-08T20:17:00+00:00, map_index=-1, run_start_date=2026-12-09 04:48:24.626838+00:00, run_end_date=2026-12-09 04:49:00.478445+00:00, run_duration=11.850999999999999, state=success, executor=LocalExecutor(parallelism=32), executor_state=success, try_number=2, max_tries=2, pool=default_pool, queue=default, priority_weight=7, operator=BashOperator, queued_dttm=2026-12-09 04:48:24.601202+00:00, scheduled_dttm=2026-12-09 04:48:24.580333+00:00,queued_by_job_id=2, pid=677 [airflow.jobs.scheduler_job_runner.SchedulerJobRunner] loc=scheduler_job_runner.py:864
+airflow-1  | scheduler  | 2026-12-09T04:49:18.156735Z [info     ] TaskInstance Finished: dag_id=dep_risk, task_id=ingest_epss, run_id=scheduled__2026-12-08T20:17:00+00:00, map_index=-1, run_start_date=2026-12-09 04:49:01.604225+00:00, run_end_date=2026-12-09 04:49:17.602881+00:00, run_duration=31.999000000000002, state=success, executor=LocalExecutor(parallelism=32), executor_state=success, try_number=1, max_tries=2, pool=default_pool, queue=default, priority_weight=6, operator=BashOperator, queued_dttm=2026-12-09 04:49:01.461588+00:00, scheduled_dttm=2026-12-09 04:49:01.442552+00:00,queued_by_job_id=2, pid=764 [airflow.jobs.scheduler_job_runner.SchedulerJobRunner] loc=scheduler_job_runner.py:864
+airflow-1  | scheduler  | 2026-12-09T05:06:40.085830Z [info     ] TaskInstance Finished: dag_id=dep_risk, task_id=ingest_registry, run_id=scheduled__2026-12-08T20:17:00+00:00, map_index=-1, run_start_date=2026-12-09 04:42:55.248987+00:00, run_end_date=2026-12-09 05:06:39.422270+00:00, run_duration=1408.173, state=success, executor=LocalExecutor(parallelism=32), executor_state=success, try_number=1, max_tries=2, pool=default_pool, queue=default, priority_weight=8, operator=BashOperator, queued_dttm=2026-12-09 04:42:55.220207+00:00, scheduled_dttm=2026-12-09 04:42:55.194465+00:00,queued_by_job_id=2, pid=482 [airflow.jobs.scheduler_job_runner.SchedulerJobRunner] loc=scheduler_job_runner.py:864
+airflow-1  | scheduler  | 2026-12-09T05:14:49.044629Z [info     ] TaskInstance Finished: dag_id=dep_risk, task_id=ingest_depsdev, run_id=scheduled__2026-12-08T20:17:00+00:00, map_index=-1, run_start_date=2026-12-09 05:06:40.043816+00:00, run_end_date=2026-12-09 05:14:48.891043+00:00, run_duration=496.847, state=success, executor=LocalExecutor(parallelism=32), executor_state=success, try_number=1, max_tries=2, pool=default_pool, queue=default, priority_weight=7, operator=BashOperator, queued_dttm=2026-12-09 05:06:40.025635+00:00, scheduled_dttm=2026-12-09 05:06:40.010558+00:00,queued_by_job_id=2, pid=966 [airflow.jobs.scheduler_job_runner.SchedulerJobRunner] loc=scheduler_job_runner.py:864
+airflow-1  | scheduler  | 2026-12-09T05:31:36.384614Z [info     ] TaskInstance Finished: dag_id=dep_risk, task_id=ingest_github, run_id=scheduled__2026-12-08T20:17:00+00:00, map_index=-1, run_start_date=2026-12-09 05:14:49.136139+00:00, run_end_date=2026-12-09 05:31:35.699745+00:00, run_duration=1006.563606, state=up_for_retry, executor=LocalExecutor(parallelism=32), executor_state=success, try_number=1, max_tries=2, pool=default_pool, queue=default, priority_weight=6, operator=BashOperator, queued_dttm=2026-12-09 05:14:48.994431+00:00, scheduled_dttm=2026-12-09 05:14:48.980295+00:00,queued_by_job_id=2, pid=1124 [airflow.jobs.scheduler_job_runner.SchedulerJobRunner] loc=scheduler_job_runner.py:864
+airflow-1  | scheduler  | 2026-12-09T05:43:38.410896Z [info     ] TaskInstance Finished: dag_id=dep_risk, task_id=ingest_github, run_id=scheduled__2026-12-08T20:17:00+00:00, map_index=-1, run_start_date=2026-12-09 05:36:36.043245+00:00, run_end_date=2026-12-09 05:43:37.851754+00:00, run_duration=422.809, state=success, executor=LocalExecutor(parallelism=32), executor_state=success, try_number=2, max_tries=2, pool=default_pool, queue=default, priority_weight=6, operator=BashOperator, queued_dttm=2026-12-09 05:36:35.943633+00:00, scheduled_dttm=2026-12-09 05:36:35.929741+00:00,queued_by_job_id=2, pid=1305 [airflow.jobs.scheduler_job_runner.SchedulerJobRunner] loc=scheduler_job_runner.py:864
+airflow-1  | scheduler  | 2026-12-09T05:44:11.021732Z [info     ] TaskInstance Finished: dag_id=dep_risk, task_id=raw_to_staging, run_id=scheduled__2026-12-08T20:17:00+00:00, map_index=-1, run_start_date=2026-12-09 05:43:38.428457+00:00, run_end_date=2026-12-09 05:44:10.328396+00:00, run_duration=3.8999999999999986, state=success, executor=LocalExecutor(parallelism=32), executor_state=success, try_number=1, max_tries=2, pool=default_pool, queue=default, priority_weight=5, operator=BashOperator, queued_dttm=2026-12-09 05:43:38.369318+00:00, scheduled_dttm=2026-12-09 05:43:38.350976+00:00,queued_by_job_id=2, pid=1429 [airflow.jobs.scheduler_job_runner.SchedulerJobRunner] loc=scheduler_job_runner.py:864
+airflow-1  | scheduler  | 2026-12-09T05:44:15.924347Z [info     ] TaskInstance Finished: dag_id=dep_risk, task_id=identity_crosswalk, run_id=scheduled__2026-12-08T20:17:00+00:00, map_index=-1, run_start_date=2026-12-09 05:44:11.108881+00:00, run_end_date=2026-12-09 05:44:15.532043+00:00, run_duration=8.423, state=success, executor=LocalExecutor(parallelism=32), executor_state=success, try_number=1, max_tries=2, pool=default_pool, queue=default, priority_weight=4, operator=BashOperator, queued_dttm=2026-12-09 05:44:10.984178+00:00, scheduled_dttm=2026-12-09 05:44:10.969029+00:00,queued_by_job_id=2, pid=1503 [airflow.jobs.scheduler_job_runner.SchedulerJobRunner] loc=scheduler_job_runner.py:864
+airflow-1  | scheduler  | 2026-12-09T05:44:25.013370Z [info     ] TaskInstance Finished: dag_id=dep_risk, task_id=quality_gate, run_id=scheduled__2026-12-08T20:17:00+00:00, map_index=-1, run_start_date=2026-12-09 05:44:15.898834+00:00, run_end_date=2026-12-09 05:44:24.392235+00:00, run_duration=17.493000000000002, state=success, executor=LocalExecutor(parallelism=32), executor_state=success, try_number=1, max_tries=2, pool=default_pool, queue=default, priority_weight=3, operator=BashOperator, queued_dttm=2026-12-09 05:44:15.871595+00:00, scheduled_dttm=2026-12-09 05:44:15.855566+00:00,queued_by_job_id=2, pid=1575 [airflow.jobs.scheduler_job_runner.SchedulerJobRunner] loc=scheduler_job_runner.py:864
+airflow-1  | scheduler  | 2026-12-09T05:44:46.529976Z [info     ] TaskInstance Finished: dag_id=dep_risk, task_id=build_mart, run_id=scheduled__2026-12-08T20:17:00+00:00, map_index=-1, run_start_date=2026-12-09 05:44:25.058486+00:00, run_end_date=2026-12-09 05:44:45.905733+00:00, run_duration=40.848, state=success, executor=LocalExecutor(parallelism=32), executor_state=success, try_number=1, max_tries=2, pool=default_pool, queue=default, priority_weight=2, operator=BashOperator, queued_dttm=2026-12-09 05:44:24.978913+00:00, scheduled_dttm=2026-12-09 05:44:24.967905+00:00,queued_by_job_id=2, pid=1649 [airflow.jobs.scheduler_job_runner.SchedulerJobRunner] loc=scheduler_job_runner.py:864
+airflow-1  | scheduler  | 2026-12-09T05:44:52.494379Z [info     ] TaskInstance Finished: dag_id=dep_risk, task_id=reconcile_and_freshness, run_id=scheduled__2026-12-08T20:17:00+00:00, map_index=-1, run_start_date=2026-12-09 05:44:46.511616+00:00, run_end_date=2026-12-09 05:44:52.244891+00:00, run_duration=11.733, state=success, executor=LocalExecutor(parallelism=32), executor_state=success, try_number=1, max_tries=2, pool=default_pool, queue=default, priority_weight=1, operator=BashOperator, queued_dttm=2026-12-09 05:44:46.490747+00:00, scheduled_dttm=2026-12-09 05:44:46.466391+00:00,queued_by_job_id=2, pid=1728 [airflow.jobs.scheduler_job_runner.SchedulerJobRunner] loc=scheduler_job_runner.py:864
